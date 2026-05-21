@@ -1,0 +1,41 @@
+[package]
+name = "primitives"
+version = "0.2.0"
+edition = "2021"
+license-file.workspace = true
+
+[dependencies]
+byteorder = { workspace = true }
+cfx-types = { workspace = true }
+cfx-bytes = { workspace = true }
+cfxkey = { workspace = true }
+keccak-hash = { workspace = true }
+lazy_static = { workspace = true }
+log = { workspace = true }
+malloc_size_of = { workspace = true }
+rand = { workspace = true }
+rlp = { workspace = true }
+rlp-compat = { workspace = true }
+rlp_derive = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_derive = { workspace = true }
+siphasher = { workspace = true }
+unexpected = { workspace = true }
+once_cell = { workspace = true }
+cfx-parameters = { workspace = true }
+cfxcore-errors = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+serde_json = { workspace = true }
+itertools = { workspace = true }
+
+[[bench]]
+name = "benchmark"
+harness = false
+
+# Unfortunately cfg test attributes doesn't work across crates,
+# we have to define a feature for test code.
+# https://users.rust-lang.org/t/cfg-test-doesnt-propagate-to-external-crates/13046
+[features]
+test_no_account_length_check = []

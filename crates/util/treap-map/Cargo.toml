@@ -1,0 +1,30 @@
+[package]
+name = "treap-map"
+version = "0.1.0"
+edition = "2021"
+license-file.workspace = true
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+malloc_size_of = { workspace = true }
+primitives = { workspace = true }
+rand = { workspace = true }
+rand_xorshift = { workspace = true }
+
+[dev-dependencies]
+rand_chacha = { workspace = true }
+cfx-types = { workspace = true }
+cfxkey = { workspace = true }
+criterion = { workspace = true }
+
+[features]
+testonly_code = []
+
+[[bench]]
+name = "map_cmp"
+harness = false
+
+[[bench]]
+name = "useless_weight"
+harness = false

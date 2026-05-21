@@ -1,0 +1,19 @@
+[package]
+description = "Conflux Stratum lib"
+homepage = "https://www.confluxnetwork.org"
+name = "cfx-stratum"
+version = "1.12.0"
+license = "GPL-3.0"
+edition = "2021"
+
+[dependencies]
+cfx-types = { workspace = true }
+keccak-hash = { workspace = true }
+jsonrpc-core = { workspace = true }
+jsonrpc-tcp-server = { workspace = true }
+log = { workspace = true }
+parking_lot = { workspace = true }
+
+[dev-dependencies]
+env_logger = { workspace = true }
+tokio = { workspace = true, features = ["full"] }

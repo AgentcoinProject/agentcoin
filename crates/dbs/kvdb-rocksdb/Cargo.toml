@@ -1,0 +1,23 @@
+[package]
+name = "kvdb-rocksdb"
+version = "0.1.6"
+authors = ["Parity Technologies <admin@parity.io>"]
+repository = "https://github.com/paritytech/parity-common"
+description = "kvdb implementation backed by rocksDB"
+license = "GPL-3.0"
+edition = "2021"
+
+[dependencies]
+cfx-types = { workspace = true }
+fs-swap = { workspace = true }
+kvdb = { workspace = true }
+log = { workspace = true }
+num_cpus = { workspace = true }
+parking_lot = { workspace = true }
+regex = { workspace = true }
+malloc_size_of = { workspace = true }
+malloc_size_of_derive = { workspace = true }
+rocksdb = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

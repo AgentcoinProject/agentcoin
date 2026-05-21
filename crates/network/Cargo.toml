@@ -1,0 +1,43 @@
+[package]
+name = "network"
+version = "0.1.0"
+edition = "2021"
+license-file.workspace = true
+
+[dependencies]
+cfx-addr = { workspace = true }
+cfx-bytes = { workspace = true }
+cfx-types = { workspace = true }
+cfx-crypto = { workspace = true }
+cfxkey = { workspace = true }
+mio = { workspace = true, features = ["os-ext", "net", "os-poll"] }
+parking_lot = { workspace = true }
+log = { workspace = true }
+slab = { workspace = true }
+io = { workspace = true }
+bytes = { workspace = true }
+rlp = { workspace = true }
+rlp_derive = { workspace = true }
+ipnetwork = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_derive = { workspace = true }
+igd = { workspace = true }
+libc = { workspace = true }
+rand = { workspace = true }
+parity-path = { workspace = true }
+keccak-hash = { workspace = true }
+enum-map = { workspace = true }
+strum = { workspace = true }
+strum_macros = { workspace = true }
+lazy_static = { workspace = true }
+byte-unit = { workspace = true }
+priority-send-queue = { workspace = true }
+metrics = { workspace = true }
+throttling = { workspace = true }
+natpmp = { workspace = true }
+malloc_size_of = { workspace = true }
+diem-crypto = { workspace = true }
+diem-types = { workspace = true }
+cfx-util-macros = { workspace = true }
+thiserror = { workspace = true }
