@@ -2,6 +2,10 @@
 // Conflux is free software and distributed under GNU General Public License.
 // See http://www.gnu.org/licenses/
 
+// These types are used through macro-generated dispatch tables and are not
+// directly referenced, so dead_code warnings are expected.
+#![allow(dead_code)]
+
 use std::marker::PhantomData;
 
 use cfx_parameters::internal_contract_addresses::CROSS_SPACE_CONTRACT_ADDRESS;

@@ -5,17 +5,14 @@
 use log::{debug, info};
 use std::{
     collections::HashMap,
-    fs::create_dir_all,
-    path::Path,
     sync::{Arc, Weak},
     thread,
     time::{Duration, Instant},
 };
 
 use cfx_rpc_builder::RpcServerHandle;
-use cfx_util_macros::bail;
 use parking_lot::{Condvar, Mutex};
-use rand_08::{prelude::StdRng, rngs::OsRng, SeedableRng};
+// rand_08 used indirectly; not importing explicitly to avoid unused import warnings
 use threadpool::ThreadPool;
 
 use blockgen::BlockGenerator;
@@ -26,14 +23,11 @@ use cfx_parameters::genesis::{
 use cfx_rpc_cfx_types::apis::ApiSet;
 use cfx_storage::StorageManager;
 use cfx_tasks::TaskManager;
-use cfx_types::{address_util::AddressUtil, Address, Space, U256};
-pub use cfxcore::pos::pos::PosDropHandle;
+use cfx_types::{Address, AddressUtil, Space, U256};
+
 use cfxcore::{
     block_data_manager::BlockDataManager,
-    consensus::{
-        pivot_hint::PivotHint,
-        pos_handler::{PosConfiguration, PosVerifier},
-    },
+    consensus::pivot_hint::PivotHint,
     genesis_block::{self as genesis, genesis_block},
     pow::PowComputer,
     statistics::Statistics,
@@ -43,15 +37,6 @@ use cfxcore::{
     WORKER_COMPUTATION_PARALLELISM,
 };
 use cfxcore_accounts::AccountProvider;
-use cfxkey::public_to_address;
-use diem_config::keys::ConfigKey;
-use diem_crypto::{
-    key_file::{load_pri_key, save_pri_key},
-    PrivateKey, Uniform,
-};
-use diem_types::validator_config::{
-    ConsensusPrivateKey, ConsensusVRFPrivateKey,
-};
 use malloc_size_of::{new_malloc_size_ops, MallocSizeOf, MallocSizeOfOps};
 use network::NetworkService;
 use secret_store::{SecretStore, SharedSecretStore};
@@ -60,14 +45,34 @@ use txgen::{DirectTransactionGenerator, TransactionGenerator};
 
 use cfx_config::{parse_config_address_string, Configuration};
 
+/// Pin the current thread to a specific CPU core.
+/// Only functional on Linux; no-op on other platforms.
+#[cfg(target_os = "linux")]
+pub fn pin_current_thread_to_cpu(cpu_id: usize) {
+    unsafe {
+        let mut cpu_set: libc::cpu_set_t = std::mem::zeroed();
+        libc::CPU_SET(cpu_id, &mut cpu_set);
+        libc::sched_setaffinity(
+            0, // current thread
+            std::mem::size_of::<libc::cpu_set_t>(),
+            &cpu_set as *const libc::cpu_set_t,
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn pin_current_thread_to_cpu(_cpu_id: usize) {
+    // No-op on non-Linux platforms
+}
+
 use crate::{
     accounts::{account_provider, keys_path},
-    keylib::KeyPair,
+    keylib::{public_to_address, KeyPair},
     rpc_starter::{launch_async_rpc_servers, launch_cfx_async_rpc_servers},
 };
 #[cfg(all(unix, feature = "jemalloc-prof"))]
 use cfx_mallocator_utils::start_pprf_server;
-use cfxcore::consensus::pos_handler::read_initial_nodes_from_file;
+
 
 pub mod panic_handler;
 pub mod shutdown_handler;
@@ -77,7 +82,7 @@ pub mod shutdown_handler;
 pub struct ClientComponents<BlockGenT, Rest> {
     pub data_manager_weak_ptr: Weak<BlockDataManager>,
     pub blockgen: Option<Arc<BlockGenT>>,
-    pub pos_handler: Option<Arc<PosVerifier>>,
+
     pub other_components: Rest,
 }
 
@@ -86,8 +91,7 @@ impl<BlockGenT, Rest: MallocSizeOf> MallocSizeOf
 {
     fn size_of(&self, ops: &mut MallocSizeOfOps) -> usize {
         if let Some(data_man) = self.data_manager_weak_ptr.upgrade() {
-            let data_manager_size = data_man.size_of(ops);
-            data_manager_size + self.other_components.size_of(ops)
+            data_man.size_of(ops) + self.other_components.size_of(ops)
         } else {
             // If data_man is `None`, we will be just shutting down (dropping
             // components) so we don't care about the size
@@ -101,11 +105,10 @@ impl<BlockGenT: 'static + Stopable, Rest> ClientTrait
 {
     fn take_out_components_for_shutdown(
         &self,
-    ) -> (
-        Weak<BlockDataManager>,
-        Option<Arc<PosVerifier>>,
-        Option<Arc<dyn Stopable>>,
-    ) {
+    ) ->        (
+            Weak<BlockDataManager>,
+            Option<Arc<dyn Stopable>>,
+        ) {
         debug!("take_out_components_for_shutdown");
         let data_manager_weak_ptr = self.data_manager_weak_ptr.clone();
         let blockgen: Option<Arc<dyn Stopable>> = match self.blockgen.clone() {
@@ -113,18 +116,17 @@ impl<BlockGenT: 'static + Stopable, Rest> ClientTrait
             None => None,
         };
 
-        (data_manager_weak_ptr, self.pos_handler.clone(), blockgen)
+        (data_manager_weak_ptr, blockgen)
     }
 }
 
 pub trait ClientTrait {
     fn take_out_components_for_shutdown(
         &self,
-    ) -> (
-        Weak<BlockDataManager>,
-        Option<Arc<PosVerifier>>,
-        Option<Arc<dyn Stopable>>,
-    );
+    ) ->        (
+            Weak<BlockDataManager>,
+            Option<Arc<dyn Stopable>>,
+        );
 }
 
 pub fn initialize_common_modules(
@@ -137,7 +139,6 @@ pub fn initialize_common_modules(
         HashMap<Address, U256>,
         Arc<BlockDataManager>,
         Arc<PowComputer>,
-        Arc<PosVerifier>,
         Arc<TransactionPool>,
         Arc<ConsensusGraph>,
         Arc<SynchronizationGraph>,
@@ -149,76 +150,6 @@ pub fn initialize_common_modules(
     String,
 > {
     info!("Working directory: {:?}", std::env::current_dir());
-
-    // TODO(lpl): Keep it properly and allow not running pos.
-    let (self_pos_private_key, self_vrf_private_key) = {
-        let key_path = Path::new(&conf.raw_conf.pos_private_key_path);
-
-        let read_pos_password = |prompt: &str| -> Result<Vec<u8>, String> {
-            match rpassword::prompt_password(prompt) {
-                Ok(password) => Ok(password.into_bytes()),
-                Err(e) => {
-                    let mut msg = format!("{:?}", e);
-                    // On macOS, attempting to open `/dev/tty` without a
-                    // controlling TTY can return ENXIO
-                    // ("Device not configured"). This commonly happens when
-                    // running under a debugger/IDE that doesn't allocate a real
-                    // terminal.
-                    if e.raw_os_error() == Some(6) {
-                        msg.push_str(" Hint: maybe no controlling TTY detected (macOS ENXIO: \"Device not configured\"). If you are running under VS Code debugger or with redirected stdio, set `CFX_POS_KEY_ENCRYPTION_PASSWORD` env var to avoid interactive prompting.");
-                    }
-                    Err(msg)
-                }
-            }
-        };
-
-        let default_passwd = if conf.is_test_or_dev_mode() {
-            Some(vec![])
-        } else {
-            conf.raw_conf
-                .dev_pos_private_key_encryption_password
-                .clone()
-                // If the password is not set in the config file, read it from
-                // the environment variable.
-                .or(std::env::var("CFX_POS_KEY_ENCRYPTION_PASSWORD").ok())
-                .map(|s| s.into_bytes())
-        };
-        if key_path.exists() {
-            let passwd = match default_passwd {
-                Some(p) => p,
-                None => read_pos_password(
-                    "PoS key detected, please input your encryption password.\nPassword:",
-                )?,
-            };
-            match load_pri_key(key_path, &passwd) {
-                Ok((sk, vrf_sk)) => {
-                    (ConfigKey::new(sk), ConfigKey::new(vrf_sk))
-                }
-                Err(e) => {
-                    bail!("Load pos_key failed: {}", e);
-                }
-            }
-        } else {
-            create_dir_all(key_path.parent().unwrap()).unwrap();
-            let passwd = match default_passwd {
-                Some(p) => p,
-                None => {
-                    let p = read_pos_password("PoS key is not detected and will be generated instead, please input your encryption password. This password is needed when you restart the node\nPassword:")?;
-                    let p2 = read_pos_password("Repeat Password:")?;
-                    if p != p2 {
-                        bail!("Passwords do not match!");
-                    }
-                    p
-                }
-            };
-            let mut rng = StdRng::from_rng(OsRng).unwrap();
-            let private_key = ConsensusPrivateKey::generate(&mut rng);
-            let vrf_private_key = ConsensusVRFPrivateKey::generate(&mut rng);
-            save_pri_key(key_path, &passwd, &(&private_key, &vrf_private_key))
-                .expect("error saving private key");
-            (ConfigKey::new(private_key), ConfigKey::new(vrf_private_key))
-        }
-    };
 
     let worker_thread_pool = Arc::new(Mutex::new(ThreadPool::with_name(
         "Tx Recover".into(),
@@ -304,31 +235,19 @@ pub fn initialize_common_modules(
         }
     };
 
-    // Only try to setup PoW genesis block if pos is enabled from genesis.
-    let initial_nodes = if conf.raw_conf.pos_reference_enable_height == 0 {
-        Some(
-            read_initial_nodes_from_file(
-                conf.raw_conf.pos_initial_nodes_path.as_str(),
-            )
-            .expect("Genesis must have been initialized with pos"),
-        )
-    } else {
-        None
-    };
-
     let consensus_conf = conf.consensus_config();
     let vm = VmFactory::new(1024 * 32);
     let machine = Arc::new(Machine::new_with_builtin(conf.common_params(), vm));
 
+    let pow_config = conf.pow_config();
     let genesis_block = genesis_block(
         &storage_manager,
         genesis_accounts.clone(),
         GENESIS_ACCOUNT_ADDRESS,
-        U256::zero(),
+        pow_config.initial_difficulty.into(),
         machine.clone(),
         conf.raw_conf.execute_genesis, /* need_to_execute */
         conf.raw_conf.chain_id,
-        &initial_nodes,
     );
     storage_manager.notify_genesis_hash(genesis_block.hash());
     let mut genesis_accounts = genesis_accounts;
@@ -338,12 +257,8 @@ pub fn initialize_common_modules(
         .map(|(addr, x)| (addr.address, x))
         .collect();
     debug!("Initialize genesis_block={:?}", genesis_block);
-    if conf.raw_conf.pos_genesis_pivot_decision.is_none() {
-        conf.raw_conf.pos_genesis_pivot_decision = Some(genesis_block.hash());
-    }
 
-    let pow_config = conf.pow_config();
-    let pow = Arc::new(PowComputer::new(pow_config.use_octopus()));
+    let pow = Arc::new(PowComputer::new(pow_config.use_octopus(), pow_config.node_instance_id));
 
     let data_man = Arc::new(BlockDataManager::new(
         cache_config,
@@ -356,35 +271,11 @@ pub fn initialize_common_modules(
     ));
 
     let network = {
-        let mut rng = StdRng::from_rng(OsRng).unwrap();
-        let private_key = ConsensusPrivateKey::generate(&mut rng);
-        let vrf_private_key = ConsensusVRFPrivateKey::generate(&mut rng);
         let mut network = NetworkService::new(network_config.clone());
-        network
-            .initialize((
-                private_key.public_key(),
-                vrf_private_key.public_key(),
-            ))
-            .unwrap();
+        network.initialize().unwrap();
         Arc::new(network)
     };
 
-    let pos_verifier = Arc::new(PosVerifier::new(
-        Some(network.clone()),
-        PosConfiguration {
-            bls_key: self_pos_private_key,
-            vrf_key: self_vrf_private_key,
-            diem_conf_path: conf.raw_conf.pos_config_path.clone(),
-            protocol_conf: conf.protocol_config(),
-            pos_initial_nodes_path: conf
-                .raw_conf
-                .pos_initial_nodes_path
-                .clone(),
-            vrf_proposal_threshold: conf.raw_conf.vrf_proposal_threshold,
-            pos_state_config: conf.pos_state_config(),
-        },
-        conf.raw_conf.pos_reference_enable_height,
-    ));
     let verification_config = conf.verification_config(machine.clone());
     let txpool = Arc::new(TransactionPool::new(
         conf.txpool_config(),
@@ -412,22 +303,9 @@ pub fn initialize_common_modules(
         conf.execution_config(),
         verification_config.clone(),
         node_type,
-        pos_verifier.clone(),
         pivot_hint,
         conf.common_params(),
     ));
-
-    for terminal in data_man
-        .terminals_from_db()
-        .unwrap_or(vec![data_man.get_cur_consensus_era_genesis_hash()])
-    {
-        if data_man.block_height_by_hash(&terminal).unwrap()
-            >= conf.raw_conf.pos_reference_enable_height
-        {
-            pos_verifier.initialize(consensus.clone())?;
-            break;
-        }
-    }
 
     let sync_config = conf.sync_graph_config();
 
@@ -441,7 +319,6 @@ pub fn initialize_common_modules(
         sync_config,
         notifications.clone(),
         machine.clone(),
-        pos_verifier.clone(),
     ));
     let refresh_time =
         Duration::from_millis(conf.raw_conf.account_provider_refresh_time_ms);
@@ -464,7 +341,6 @@ pub fn initialize_common_modules(
         genesis_accounts,
         data_man,
         pow,
-        pos_verifier,
         txpool,
         consensus,
         sync_graph,
@@ -486,7 +362,6 @@ pub fn initialize_not_light_node_modules(
         Arc<ConsensusGraph>,
         Arc<SynchronizationService>,
         Arc<BlockGenerator>,
-        Arc<PosVerifier>,
         Arc<TokioRuntime>,
         Option<RpcServerHandle>,
         Option<RpcServerHandle>,
@@ -501,7 +376,6 @@ pub fn initialize_not_light_node_modules(
         genesis_accounts,
         data_man,
         pow,
-        pos_verifier,
         txpool,
         consensus,
         sync_graph,
@@ -599,7 +473,6 @@ pub fn initialize_not_light_node_modules(
         pow_config.clone(),
         pow.clone(),
         maybe_author.clone().unwrap_or_default(),
-        pos_verifier.clone(),
     ));
     if conf.is_dev_mode() {
         // If `dev_block_interval_ms` is None, blocks are generated after
@@ -621,9 +494,17 @@ pub fn initialize_not_light_node_modules(
         }
         if pow_config.enable_mining() {
             let bg = blockgen.clone();
+            let core_id = if conf.raw_conf.cpu_affinity_enabled {
+                conf.raw_conf.cpu_affinity_start_core
+            } else {
+                usize::MAX // don't pin
+            };
             thread::Builder::new()
                 .name("mining".into())
                 .spawn(move || {
+                    if core_id != usize::MAX {
+                        pin_current_thread_to_cpu(core_id);
+                    }
                     bg.mine();
                 })
                 .expect("Mining thread spawn error");
@@ -653,8 +534,7 @@ pub fn initialize_not_light_node_modules(
             txpool.clone(),
             data_man.clone(),
             network.clone(),
-            pos_verifier.clone(),
-            notifications.clone(),
+        notifications.clone(),
             task_executor.clone(),
             accounts.clone(),
             exit.clone(),
@@ -673,8 +553,7 @@ pub fn initialize_not_light_node_modules(
             txpool.clone(),
             data_man.clone(),
             network.clone(),
-            pos_verifier.clone(),
-            notifications.clone(),
+        notifications.clone(),
             task_executor.clone(),
             accounts.clone(),
             exit.clone(),
@@ -709,7 +588,6 @@ pub fn initialize_not_light_node_modules(
         consensus,
         sync,
         blockgen,
-        pos_verifier,
         tokio_runtime,
         eth_rpc_server_handle,
         cfx_rpc_server_handle,

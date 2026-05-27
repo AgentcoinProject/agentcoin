@@ -1,0 +1,28 @@
+{
+  "name": "agentcoin",
+  "version": "1.0.0",
+  "description": "Conflux-rust is a Rust-based implementation of the Conflux protocol. It is fast and reliable.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentcoinProject/agentcoin.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/AgentcoinProject/agentcoin/issues"
+  },
+  "homepage": "https://github.com/AgentcoinProject/agentcoin#readme",
+  "dependencies": {
+    "docx": "^9.7.0",
+    "fs": "^0.0.1-security"
+  }
+}

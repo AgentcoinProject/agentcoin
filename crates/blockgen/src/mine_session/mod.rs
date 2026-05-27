@@ -57,7 +57,9 @@ impl<'a> MiningSession<'a> {
     }
 
     fn should_mine(&self) -> bool {
-        self.pow_config.test_mode || !self.sync.catch_up_mode()
+        self.pow_config.test_mode
+            || self.sync.is_dev_mode()
+            || !self.sync.catch_up_mode()
     }
 
     /// Check if we need to mine on a new block

@@ -108,6 +108,7 @@ pub struct ProofOfWorkConfig {
     pub stratum_secret: Option<H256>,
     pub pow_problem_window_size: usize,
     pub cip86_height: u64,
+    pub node_instance_id: Option<u64>,
 }
 
 impl ProofOfWorkConfig {
@@ -116,6 +117,7 @@ impl ProofOfWorkConfig {
         initial_difficulty: Option<u64>, stratum_listen_addr: String,
         stratum_port: u16, stratum_secret: Option<H256>,
         pow_problem_window_size: usize, cip86_height: u64,
+        node_instance_id: Option<u64>,
     ) -> Self {
         if test_mode {
             ProofOfWorkConfig {
@@ -123,12 +125,13 @@ impl ProofOfWorkConfig {
                 use_octopus_in_test_mode,
                 mining_type: mining_type.parse().expect("Invalid mining type"),
                 initial_difficulty: initial_difficulty.unwrap_or(4),
-                block_generation_period: 1000000,
+                block_generation_period: 100_000,
                 stratum_listen_addr,
                 stratum_port,
                 stratum_secret,
                 pow_problem_window_size,
                 cip86_height,
+                node_instance_id,
             }
         } else {
             ProofOfWorkConfig {
@@ -142,6 +145,7 @@ impl ProofOfWorkConfig {
                 stratum_secret,
                 pow_problem_window_size,
                 cip86_height,
+                node_instance_id,
             }
         }
     }
@@ -173,7 +177,7 @@ impl ProofOfWorkConfig {
     pub fn target_difficulty(
         &self, block_count: u64, timespan: u64, cur_difficulty: &U256,
     ) -> U256 {
-        if timespan == 0 || block_count <= 1 || self.test_mode {
+        if timespan == 0 || block_count <= 1 {
             return self.initial_difficulty.into();
         }
 
@@ -195,10 +199,12 @@ impl ProofOfWorkConfig {
         let adjustment = diff / DIFFICULTY_ADJUSTMENT_FACTOR;
         let mut min_diff = diff - adjustment;
         let mut max_diff = diff + adjustment;
-        let initial_diff: U256 = self.initial_difficulty.into();
 
-        if min_diff < initial_diff {
-            min_diff = initial_diff;
+        // No hard floor on initial_difficulty — the EMA targets the configured
+        // block_generation_period (1s = 1 block/s in production; 100ms = 10
+        // blocks/s in test mode) and adjusts dynamically to the actual hash rate.
+        if min_diff < U256::one() {
+            min_diff = U256::one();
         }
 
         if max_diff < min_diff {
@@ -281,14 +287,21 @@ pub fn compute_inv_x_times_2_pow_256_floor(x: &U256) -> U256 {
 pub struct PowComputer {
     use_octopus: bool,
     cache_builder: CacheBuilder,
+    node_instance_id: Option<u64>,
 }
 
 impl PowComputer {
-    pub fn new(use_octopus: bool) -> Self {
+    pub fn new(use_octopus: bool, node_instance_id: Option<u64>) -> Self {
         PowComputer {
             use_octopus,
             cache_builder: CacheBuilder::new(),
+            node_instance_id,
         }
+    }
+
+    /// Get the node instance ID for unique PoW seeding
+    pub fn node_instance_id(&self) -> Option<u64> {
+        self.node_instance_id
     }
 
     pub fn compute(
@@ -300,6 +313,10 @@ impl PowComputer {
                 buf[i] = block_hash[i];
             }
             buf[32..64].copy_from_slice(&nonce.to_little_endian());
+            // NOTE: node_instance_id is intentionally NOT used here.
+            // PoW verification must be deterministic across all nodes.
+            // Unique nonce spaces per miner are handled at the mining
+            // loop level in the block generator.
             let intermediate = keccak_hash(&buf[..]);
             let mut tmp = [0u8; 32];
             for i in 0..32 {
@@ -330,7 +347,7 @@ impl PowComputer {
 
 #[test]
 fn test_octopus() {
-    let pow = PowComputer::new(true);
+    let pow = PowComputer::new(true, None);
 
     let block_hash =
         "4d99d0b41c7eb0dd1a801c35aae2df28ae6b53bc7743f0818a34b6ec97f5b4ae"

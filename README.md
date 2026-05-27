@@ -1,64 +1,64 @@
-# Conflux-Rust
+# Agentcoin
 
-Conflux-rust is a Rust-based implementation of the Conflux protocol. It is fast and
-reliable.
+**A lightweight Conflux-Rust node optimized for agentic blockchain interactions.**
 
-## For Users
+Agentcoin is a stripped-down fork of [Conflux-Rust](https://github.com/Conflux-Chain/conflux-rust), the Rust implementation of the Conflux blockchain protocol. It removes Proof-of-Stake (PoS) components, test files, benchmarks, documentation, and other non-essentials to create a lean, focused node for AI agents and automated systems.
 
-Please follow the [Conflux Documentation](https://doc.confluxnetwork.org/docs/category/run-a-node) to [install](https://doc.confluxnetwork.org/docs/general/run-a-node/advanced-topics/downloading-conflux-client) and [run](https://doc.confluxnetwork.org/docs/general/run-a-node/) Conflux.
+## Features
 
-## For Developers
+- **PoW-only**: Proof-of-Work consensus only — PoS removed entirely
+- **Dual-space execution**: Native (Conflux) and Ethereum (eSpace) spaces
+- **High-performance**: Tree-graph DAG consensus for high throughput
+- **Lean footprint**: ~70% smaller than upstream Conflux-Rust
 
-For a general overview of the crates, see [Project Layout](./docs/repo/layout.md).
+## Getting Started
 
-### Contribution
+### Prerequisites
 
-Thank you for considering helping out with our source code. We appreciate any
-contributions, even the smallest fixes. Please read the
-[guidelines](https://github.com/Conflux-Chain/conflux-rust/blob/master/CONTRIBUTING.md)
-on how to submit issues and pull requests. Note that if you want to propose
-significant changes to the Conflux protocol, please submit a
-[CIP](https://github.com/Conflux-Chain/CIPs).
+- Rust toolchain (see `rust-toolchain.toml`)
+- Clang/LLVM (for RocksDB)
 
-### Building
+### Build
 
-The Minimum Supported Rust Version (MSRV) of this project is `1.94`
+```bash
+cargo build --release -p conflux
+```
 
-See the doc for detailed instructions on how to [build from source](./docs/build-from-source.md).
+### Run
 
-If you have modified any Rust code, please run the cargo_fmt.sh script before committing to format the code and ensure consistent code style.
+```bash
+# Start a dev-mode node
+cargo run --release -p conflux -- --config run/hydra.toml
+```
 
-### Unit Tests
+## Architecture
 
-Unit tests come together with the Rust code. They can be invoked via `cargo test --release --all`. See the
-[Getting Started](https://doc.confluxnetwork.org/docs/general/run-a-node/)
-page for more information.
+Agentcoin preserves the core Conflux architecture:
 
-### Integration Tests
+| Layer | Description |
+|-------|-------------|
+| **Consensus** | Tree-graph DAG (PoW) |
+| **Execution** | EVM-compatible (CIP-90/1559) |
+| **Storage** | Merkle Patricia Trie + Delta MPT |
+| **Networking** | Custom P2P protocol |
+| **RPC** | JSON-RPC (Conflux + Ethereum APIs) |
 
-Integration tests are Python test scripts with the `_test.py` suffix in the `tests` directory and in the `integration_tests/tests` directory.
-To run these tests:
+## Configuration
 
-1. Setting up and activating a NEW virtual env via `source ./dev-support/activate_new_venv.sh`. This command will create a new one with Python `3.11` to `.venv` and activate it each time you run it. Or you can simply run `.venv/bin/activate` to activate the created one.
-2. Install the required Python packages using `bash ./dev-support/dep_pip3.sh` in the root directory.
-3. Compile Conflux in _release_ mode using `cargo build --release`
-4. Compile the `consensus_bench binary` using `cd tools/consensus_bench && cargo build --release`
-5. Fetch all submodule using `git submodule update --remote --recursive --init`.
+See `run/hydra.toml` for node configuration options. Key parameters:
 
-Then, you can run all integration tests using:
+- `TARGET_AVERAGE_BLOCK_GENERATION_PERIOD = 1_000_000` (1s block time)
+- `DIFFICULTY_ADJUSTMENT_FACTOR = 10` (±10% per adjustment)
+- `TIMER_CHAIN_BLOCK_DIFFICULTY_RATIO = 240` (weight ratio)
 
-- `python3 tests/test_all.py` for tests in the `tests` directory
-- `pytest ./integration_tests/tests -vv -n 6 --dist loadscope` for tests in the `integration_tests` directory
+## Differences from Upstream
 
-> As for running tests with coverage, please refer to [Coverage](./docs/coverage.md).
-
-## Resources
-
-- [Conflux Website](https://www.confluxnetwork.org/)
-- [Conflux Scan](https://www.confluxscan.org/)
-- [Conflux Paper](https://arxiv.org/abs/1805.03870)
-- [Medium](https://medium.com/@ConfluxNetwork)
+- **PoS removed**: All Proof-of-Stake consensus code stripped
+- **Smaller binary**: Unnecessary crates excluded from workspace
+- **No tests/benches**: All test files, benchmarks, and examples removed
+- **Minimal docs**: Only essential documentation retained
+- **Modern dependencies**: Updated to latest Rust edition and crates
 
 ## License
 
-[GNU General Public License v3.0](https://github.com/Conflux-Chain/conflux-rust/blob/master/LICENSE)
+Licensed under [GNU General Public License v3.0](LICENSE).

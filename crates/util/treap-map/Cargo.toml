@@ -20,11 +20,3 @@ criterion = { workspace = true }
 
 [features]
 testonly_code = []
-
-[[bench]]
-name = "map_cmp"
-harness = false
-
-[[bench]]
-name = "useless_weight"
-harness = false

@@ -13,8 +13,8 @@ use crate::{
     sync::{
         message::{
             handle_rlp_message, msgid, Context, DynamicCapability,
-            GetBlockHeadersResponse, Heartbeat, NewBlockHashes, StatusV2,
-            StatusV3, TransactionDigests,
+            GetBlockHeadersResponse, Heartbeat, NewBlockHashes,
+            NewCompactBlock, StatusV2, StatusV3, TransactionDigests,
         },
         request_manager::{try_get_block_hashes, Request},
         state::SnapshotChunkSync,
@@ -29,7 +29,7 @@ use crate::{
 use cfx_internal_common::ChainIdParamsDeprecated;
 use cfx_parameters::{block::MAX_BLOCK_SIZE_IN_BYTES, sync::*};
 use cfx_types::H256;
-use diem_types::validator_config::{ConsensusPublicKey, ConsensusVRFPublicKey};
+
 use malloc_size_of::{new_malloc_size_ops, MallocSizeOf};
 use malloc_size_of_derive::MallocSizeOf as DeriveMallocSizeOf;
 use metrics::{register_meter_with_group, Meter, MeterTimer};
@@ -48,6 +48,29 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+/// Strike tracking for malformed compact blocks per peer.
+/// 3+ strikes within a 60-second sliding window triggers a ban.
+struct CompactBlockStrikeTracker {
+    strikes: HashMap<NodeId, Vec<Instant>>,
+}
+
+impl CompactBlockStrikeTracker {
+    fn new() -> Self {
+        CompactBlockStrikeTracker {
+            strikes: HashMap::new(),
+        }
+    }
+
+    fn record_strike(&mut self, peer: &NodeId) -> bool {
+        let now = Instant::now();
+        let entries = self.strikes.entry(*peer).or_insert_with(Vec::new);
+        // Prune strikes older than 60 seconds
+        entries.retain(|t| now.duration_since(*t).as_secs() < 60);
+        entries.push(now);
+        entries.len() >= 3
+    }
+}
 
 lazy_static! {
     static ref TX_PROPAGATE_METER: Arc<dyn Meter> =
@@ -79,6 +102,12 @@ pub const CHECK_RPC_REQUEST_TIMER: TimerToken = 11;
 
 const MAX_TXS_BYTES_TO_PROPAGATE: usize = 1024 * 1024; // 1MB
 
+/// Token bucket rate limiter for block relay bandwidth.
+struct RelayRateLimiter {
+    budget_bytes: f64,
+    last_time: std::time::Instant,
+}
+
 /// The maximum allowed gap between `best_epoch` and `latest_epoch_requested`.
 const EPOCH_SYNC_MAX_GAP_START: u64 = 20000;
 /// The max gap is increased if our best_epoch does not change after timeout.
@@ -92,7 +121,7 @@ const EPOCH_SYNC_MAX_RETRY_COUNT: u64 = 20;
 const EPOCH_SYNC_RESTART_TIMEOUT_S: u64 = 60 * 10;
 const EPOCH_SYNC_MAX_INFLIGHT: u64 = 300;
 const EPOCH_SYNC_BATCH_SIZE: u64 = 30;
-const BLOCK_SYNC_MAX_INFLIGHT: usize = 1000;
+const BLOCK_SYNC_MAX_INFLIGHT: usize = 20000;
 
 #[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq)]
 pub enum SyncHandlerWorkType {
@@ -381,8 +410,16 @@ pub struct SynchronizationProtocolHandler {
     /// This is always `None` for archive nodes.
     pub synced_epoch_id: Mutex<Option<EpochId>>,
 
+    // Block relay bandwidth rate limiter (token bucket)
+    #[ignore_malloc_size_of = "timing state, not heap-allocated"]
+    relay_rate_limiter: parking_lot::Mutex<RelayRateLimiter>,
+
     // provider for serving light protocol queries
     light_provider: Arc<LightProvider>,
+
+    // Track malformed compact block strikes per peer for auto-ban
+    #[ignore_malloc_size_of = "timing state, not heap-allocated"]
+    compact_block_strikes: parking_lot::Mutex<CompactBlockStrikeTracker>,
 }
 
 #[derive(Clone, Default, DeriveMallocSizeOf)]
@@ -420,13 +457,12 @@ pub struct ProtocolConfiguration {
     pub max_allowed_timeout_in_observing_period: u64,
     pub demote_peer_for_timeout: bool,
     pub max_unprocessed_block_size: usize,
+    pub max_pipeline_queue_depth: usize,
+    pub block_relay_bandwidth_bytes_per_sec: u64,
     pub max_chunk_number_in_manifest: usize,
     pub allow_phase_change_without_peer: bool,
     pub min_phase_change_normal_peer_count: usize,
-    pub pos_genesis_pivot_decision: H256,
     pub check_status_genesis: bool,
-
-    pub pos_started_as_voter: bool,
 }
 
 impl SynchronizationProtocolHandler {
@@ -445,7 +481,10 @@ impl SynchronizationProtocolHandler {
         ));
         let recover_public_queue = Arc::new(AsyncTaskQueue::new(
             SyncHandlerWorkType::RecoverPublic,
-            protocol_config.max_unprocessed_block_size,
+            std::cmp::max(
+                protocol_config.max_unprocessed_block_size,
+                protocol_config.max_pipeline_queue_depth * MAX_BLOCK_SIZE_IN_BYTES,
+            ),
         ));
         let request_manager = Arc::new(RequestManager::new(
             &protocol_config,
@@ -454,6 +493,11 @@ impl SynchronizationProtocolHandler {
         ));
 
         let state_sync = Arc::new(SnapshotChunkSync::new(state_sync_config));
+
+        // Capture bandwidth rate before protocol_config is moved into Self
+        let initial_relay_budget =
+            (protocol_config.block_relay_bandwidth_bytes_per_sec as f64 * 15.0)
+                .max(1_000_000.0);
 
         Self {
             protocol_version: SYNCHRONIZATION_PROTOCOL_VERSION,
@@ -476,8 +520,16 @@ impl SynchronizationProtocolHandler {
                 10000000000, // TODO: Set a better capacity.
             ),
             state_sync,
+            relay_rate_limiter: parking_lot::Mutex::new(RelayRateLimiter {
+                // Start with full burst to allow immediate first relay
+                budget_bytes: initial_relay_budget,
+                last_time: std::time::Instant::now(),
+            }),
             synced_epoch_id: Default::default(),
             light_provider,
+            compact_block_strikes: parking_lot::Mutex::new(
+                CompactBlockStrikeTracker::new(),
+            ),
         }
     }
 
@@ -608,6 +660,20 @@ impl SynchronizationProtocolHandler {
         // COMPILER WILL HELP TO FIND UNHANDLED ERROR CASES.
         match e {
             Error::InvalidBlock => op = Some(UpdateNodeOperation::Failure),
+            Error::InvalidCompactBlock(_) => {
+                // Track strikes: 3 malformed compact blocks in 60s = ban
+                let should_ban =
+                    self.compact_block_strikes.lock().record_strike(peer);
+                if should_ban {
+                    warn!(
+                        "Banning peer {}: 3+ malformed compact blocks in 60s",
+                        peer
+                    );
+                    op = Some(UpdateNodeOperation::Remove);
+                } else {
+                    op = Some(UpdateNodeOperation::Failure);
+                }
+            }
             Error::InvalidGetBlockTxn(_) => {
                 op = Some(UpdateNodeOperation::Demotion)
             }
@@ -743,6 +809,14 @@ impl SynchronizationProtocolHandler {
                 self.request_missing_terminals(io);
             }
         } else {
+            // If a peer has higher epochs, request them even in Normal phase.
+            // This handles the case where both nodes start simultaneously
+            // and one mines blocks before the other syncs.
+            let best_peer_epoch = self.syn.best_peer_epoch().unwrap_or(0);
+            let my_best_epoch = self.graph.consensus.best_epoch_number();
+            if my_best_epoch < best_peer_epoch {
+                self.request_epochs(io);
+            }
             self.request_missing_terminals(io);
         }
     }
@@ -835,8 +909,13 @@ impl SynchronizationProtocolHandler {
         // We use median here instead of max, so w.h.p. we won't request all
         // epoch sets from malicious peer.
         // See https://github.com/Conflux-Chain/conflux-rust/issues/1466.
-        let median_peer_epoch =
-            self.syn.median_epoch_from_normal_peers().unwrap_or(0);
+        // If median is unavailable (e.g. too few normal-phase peers), fall back
+        // to max peer epoch so syncing can still proceed in small networks.
+        let median_peer_epoch = self
+            .syn
+            .median_epoch_from_normal_peers()
+            .or_else(|| self.syn.best_peer_epoch())
+            .unwrap_or(0);
         let my_best_epoch = self.graph.consensus.best_epoch_number();
         let (
             mut latest_requested_epoch,
@@ -903,6 +982,9 @@ impl SynchronizationProtocolHandler {
             } else if median_peer_epoch == 0 {
                 // We have recovered all epochs from db, and there is no peer to
                 // request new epochs, so we should enter `Latest` phase
+                break;
+            } else if median_peer_epoch <= my_best_epoch {
+                // Already caught up (or ahead) of all peers — no new epochs to request.
                 break;
             }
 
@@ -1300,13 +1382,41 @@ impl SynchronizationProtocolHandler {
         }
     }
 
-    pub fn relay_blocks(
-        &self, io: &dyn NetworkContext, need_to_relay: Vec<H256>,
+    /// Check if we have bandwidth budget to relay blocks to all peers.
+    /// Accounts for multicast: the same block is sent to every connected peer.
+    fn check_relay_bandwidth(&self, total_bytes_per_peer: u64) -> bool {
+        let rate = self.protocol_config.block_relay_bandwidth_bytes_per_sec;
+        if rate == 0 {
+            return true; // No limit
+        }
+        let num_peers = self.syn.peers.read().len().max(1);
+        let total_bytes = total_bytes_per_peer * num_peers as u64;
+        let mut limiter = self.relay_rate_limiter.lock();
+        let now = std::time::Instant::now();
+        let elapsed = now.duration_since(limiter.last_time).as_secs_f64();
+        // Refill budget at the configured rate; allow up to 15s burst (7.5 MB at 0.5 MB/s)
+        limiter.budget_bytes =
+            (limiter.budget_bytes + elapsed * rate as f64).min(rate as f64 * 15.0);
+        limiter.last_time = now;
+        if total_bytes as f64 <= limiter.budget_bytes {
+            limiter.budget_bytes -= total_bytes as f64;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Broadcast only block hashes (NewBlockHashes) to all peers immediately.
+    /// This is a lightweight operation that bypasses the bandwidth ceiling.
+    /// Used by on_mined_block() to give peers instant hash notification
+    /// before the block is inserted/executed.
+    pub fn broadcast_block_hashes(
+        &self, io: &dyn NetworkContext, hashes: Vec<H256>,
     ) -> Result<(), Error> {
-        if !need_to_relay.is_empty() && !self.catch_up_mode() {
+        if !hashes.is_empty() && !self.catch_up_mode() {
             let new_block_hash_msg: Box<dyn Message> =
                 Box::new(NewBlockHashes {
-                    block_hashes: need_to_relay.clone(),
+                    block_hashes: hashes,
                 });
             self.broadcast_message(
                 io,
@@ -1314,9 +1424,64 @@ impl SynchronizationProtocolHandler {
                 new_block_hash_msg.as_ref(),
             )
             .unwrap_or_else(|e| {
-                warn!("Error broadcasting blocks, err={:?}", e);
+                warn!("Error broadcasting block hashes, err={:?}", e);
             });
+        }
+        Ok(())
+    }
 
+    /// Relay block hashes (unconditionally) and compact blocks (bandwidth-gated).
+    ///
+    /// Step 1: Broadcast NewBlockHashes to all peers immediately (bypasses ceiling).
+    /// Step 2: Build compact blocks from the graph (block must be inserted first).
+    /// Step 3: Relay compact blocks if bandwidth budget allows.
+    /// Step 4: Notify light provider.
+    pub fn relay_blocks(
+        &self, io: &dyn NetworkContext, need_to_relay: Vec<H256>,
+    ) -> Result<(), Error> {
+        if !need_to_relay.is_empty() && !self.catch_up_mode() {
+            // STEP 1: Always broadcast block hashes unconditionally.
+            // The hash message is tiny (~32 bytes per hash) and bypasses the ceiling.
+            self.broadcast_block_hashes(io, need_to_relay.clone())?;
+
+            // STEP 2: Build compact blocks (block must be in the graph).
+            let mut compact_blocks = Vec::new();
+            for hash in &need_to_relay {
+                if let Some(block) = self.graph.block_by_hash(hash) {
+                    compact_blocks.push(block.to_compact());
+                }
+            }
+
+            // STEP 3: Relay compact blocks subject to bandwidth ceiling.
+            if !compact_blocks.is_empty() {
+                let estimated_bytes_per_peer = compact_blocks.len()
+                    * MAX_BLOCK_SIZE_IN_BYTES / 10
+                    + need_to_relay.len() * 32;
+
+                if !self.check_relay_bandwidth(estimated_bytes_per_peer as u64) {
+                    trace!(
+                        "Compact block relay throttled: {} blocks, {} hashes ({} est. bytes) — hashes already sent",
+                        compact_blocks.len(),
+                        need_to_relay.len(),
+                        estimated_bytes_per_peer
+                    );
+                    return Ok(());
+                }
+
+                for compact_block in compact_blocks {
+                    let new_compact_msg = NewCompactBlock { compact_block };
+                    self.broadcast_message(
+                        io,
+                        &Default::default(),
+                        &new_compact_msg,
+                    )
+                    .unwrap_or_else(|e| {
+                        warn!("Error broadcasting compact block, err={:?}", e);
+                    });
+                }
+            }
+
+            // STEP 4: Relay hashes to light provider.
             self.light_provider
                 .relay_hashes(need_to_relay)
                 .unwrap_or_else(|e| {
@@ -1596,10 +1761,15 @@ impl SynchronizationProtocolHandler {
     }
 
     fn gc(&self) {
+        // Standard cache & database GC
         self.graph.data_man.cache_gc();
         self.graph
             .data_man
-            .database_gc(self.graph.consensus.best_epoch_number())
+            .database_gc(self.graph.consensus.best_epoch_number());
+        // DAG pruning: remove old blocks from memory to prevent unbounded
+        // growth. This only affects in-memory caches; blocks are re-loaded
+        // from the database if needed.
+        self.graph.consensus.prune_old_blocks();
     }
 
     fn log_statistics(&self) { self.graph.log_statistics(); }
@@ -1874,7 +2044,6 @@ impl NetworkProtocolHandler for SynchronizationProtocolHandler {
     fn on_peer_connected(
         &self, io: &dyn NetworkContext, node_id: &NodeId,
         peer_protocol_version: ProtocolVersion,
-        _pos_public_key: Option<(ConsensusPublicKey, ConsensusVRFPublicKey)>,
     ) {
         debug!(
             "Peer connected: peer={:?}, version={}",

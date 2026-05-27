@@ -8,7 +8,7 @@ use cfx_rpc_builder::{
     CfxRpcModule, CfxRpcModuleBuilder, CfxRpcModuleSelection,
     CfxRpcServerConfig, CfxTransportRpcModuleConfig, CfxTransportRpcModules,
     RpcModuleBuilder, RpcServerConfig, RpcServerHandle,
-    TransportRpcModuleConfig,
+    TransportRpcModuleConfig, TransportRpcModules, RpcModuleSelection,
 };
 use cfx_rpc_cfx_api::{
     CfxDebugRpcServer, CfxRpcServer, DebugRpcServer, PubSubApiServer,
@@ -17,9 +17,8 @@ use cfx_rpc_cfx_api::{
 use cfx_rpc_cfx_types::apis::ApiSet;
 use cfx_tasks::TaskExecutor;
 use cfxcore::{
-    block_data_manager::BlockDataManager, consensus::pos_handler::PosVerifier,
-    LightQueryService, Notifications, SharedConsensusGraph,
-    SharedSynchronizationService, SharedTransactionPool,
+    block_data_manager::BlockDataManager, LightQueryService, Notifications,
+    SharedConsensusGraph, SharedSynchronizationService, SharedTransactionPool,
 };
 use jsonrpsee::RpcModule;
 use log::{info, warn};
@@ -99,8 +98,8 @@ pub async fn launch_async_rpc_servers(
 // start core space rpc server v2(async)
 pub async fn launch_cfx_async_rpc_servers(
     consensus: SharedConsensusGraph, sync: SharedSynchronizationService,
-    tx_pool: SharedTransactionPool, data_man: Arc<BlockDataManager>,
-    network: Arc<NetworkService>, pos_handler: Arc<PosVerifier>,
+    tx_pool: SharedTransactionPool,    data_man: Arc<BlockDataManager>,
+    network: Arc<NetworkService>,
     notifications: Arc<Notifications>, executor: TaskExecutor,
     accounts: Arc<cfxcore_accounts::AccountProvider>,
     exit: Arc<(parking_lot::Mutex<bool>, parking_lot::Condvar)>,
@@ -163,7 +162,7 @@ pub async fn launch_cfx_async_rpc_servers(
         executor,
         data_man,
         network,
-        pos_handler,
+
         notifications,
         accounts,
         exit,
@@ -176,15 +175,18 @@ pub async fn launch_cfx_async_rpc_servers(
         rpc_module_builder.build(transport_rpc_module_config);
 
     let throttling_conf_file = conf.raw_conf.throttling_conf.clone();
-    let throttling_section = if is_debug { "rpc_local" } else { "rpc" };
+
+    let eth_modules = TransportRpcModules {
+        config: TransportRpcModuleConfig {
+            http: Some(RpcModuleSelection::All),
+            ws: Some(RpcModuleSelection::All),
+        },
+        http: transport_rpc_modules.http,
+        ws: transport_rpc_modules.ws,
+    };
 
     let server_handle = server_config
-        .start(
-            &transport_rpc_modules,
-            throttling_conf_file,
-            throttling_section,
-            enable_metrics,
-        )
+        .start(&eth_modules, throttling_conf_file, enable_metrics)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -195,7 +197,6 @@ pub async fn launch_cfx_async_rpc_servers(
 pub async fn launch_cfx_light_async_rpc_servers(
     consensus: SharedConsensusGraph, tx_pool: SharedTransactionPool,
     data_man: Arc<BlockDataManager>, network: Arc<NetworkService>,
-    pos_handler: Arc<PosVerifier>,
     accounts: Arc<cfxcore_accounts::AccountProvider>,
     light: Arc<LightQueryService>, exit: Arc<(Mutex<bool>, Condvar)>,
     executor: TaskExecutor, notifications: Arc<Notifications>,
@@ -241,7 +242,6 @@ pub async fn launch_cfx_light_async_rpc_servers(
         network.clone(),
         tx_pool,
         accounts.clone(),
-        pos_handler.clone(),
     ));
 
     let light_rpc_impl = Arc::new(LightRpcImpl::new(
@@ -339,15 +339,18 @@ pub async fn launch_cfx_light_async_rpc_servers(
     let rpc_conf = conf.rpc_impl_config();
     let enable_metrics = rpc_conf.enable_metrics;
     let throttling_conf_file = conf.raw_conf.throttling_conf.clone();
-    let throttling_section = if is_debug { "rpc_local" } else { "rpc" };
+
+    let eth_modules = TransportRpcModules {
+        config: TransportRpcModuleConfig {
+            http: Some(RpcModuleSelection::All),
+            ws: Some(RpcModuleSelection::All),
+        },
+        http: transport_modules.http,
+        ws: transport_modules.ws,
+    };
 
     let server_handle = server_config
-        .start(
-            &transport_modules,
-            throttling_conf_file,
-            throttling_section,
-            enable_metrics,
-        )
+        .start(&eth_modules, throttling_conf_file, enable_metrics)
         .await
         .map_err(|e| e.to_string())?;
 

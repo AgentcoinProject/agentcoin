@@ -4,7 +4,6 @@ use crate::consensus::consensus_inner::{ConsensusGraphInner, StateBlameInfo};
 
 use cfx_parameters::consensus::*;
 use cfx_types::{H256, U256};
-use primitives::pos::PosBlockId;
 
 use std::{thread::sleep, time::Duration};
 
@@ -14,7 +13,6 @@ impl ConsensusGraph {
     pub fn check_mining_adaptive_block(
         &self, inner: &mut ConsensusGraphInner, parent_hash: &H256,
         referees: &Vec<H256>, difficulty: &U256,
-        pos_reference: Option<PosBlockId>,
     ) -> bool {
         let parent_index =
             *inner.hash_to_arena_indices.get(parent_hash).expect(
@@ -34,7 +32,6 @@ impl ConsensusGraph {
             parent_index,
             referee_indices,
             *difficulty,
-            pos_reference,
         )
     }
 
@@ -69,35 +66,12 @@ impl ConsensusGraph {
         }
     }
 
-    /// After considering the latest `pos_reference`, `parent_hash` may become
-    /// an invalid choice, so this function tries to update the parent and
-    /// referee choices with `pos_reference` provided.
+    /// This function tries to update the parent and referee choices.
     pub fn choose_correct_parent(
         &self, parent_hash: &mut H256, referees: &mut Vec<H256>,
-        blame_info: &mut StateBlameInfo, pos_reference: Option<PosBlockId>,
+        blame_info: &mut StateBlameInfo,
     ) {
         let correct_parent_hash = {
-            if let Some(pos_ref) = &pos_reference {
-                loop {
-                    let inner = self.inner.read();
-                    let pivot_decision = inner
-                        .pos_verifier
-                        .get_pivot_decision(pos_ref)
-                        .expect("pos ref committed");
-                    if inner.hash_to_arena_indices.contains_key(&pivot_decision)
-                        || inner.pivot_block_processed(&pivot_decision)
-                    {
-                        // If this pos ref is processed in catching-up, its
-                        // pivot decision may have not been processed
-                        break;
-                    } else {
-                        // Wait without holding consensus inner lock.
-                        drop(inner);
-                        warn!("Wait for PoW to catch up with PoS");
-                        sleep(Duration::from_secs(1));
-                    }
-                }
-            }
             // recompute `blame_info` needs locking `self.inner`, so we limit
             // the lock scope here.
             let mut inner = self.inner.write();
@@ -119,7 +93,6 @@ impl ConsensusGraph {
             let correct_parent = inner.choose_correct_parent(
                 parent_index,
                 referee_indices,
-                pos_reference,
             );
             inner.arena[correct_parent].hash
         };

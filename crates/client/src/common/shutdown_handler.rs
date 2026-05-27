@@ -5,7 +5,7 @@ use std::{
 };
 
 use ctrlc::CtrlC;
-use log::{debug, warn};
+use log::warn;
 use parking_lot::{Condvar, Mutex};
 
 use super::ClientTrait;
@@ -34,33 +34,17 @@ pub fn shutdown(this: Box<dyn ClientTrait>) -> bool {
     // Signal metrics reporter threads to stop before dropping components.
     metrics::stop();
 
-    let (ledger_db, maybe_pos_handler, maybe_blockgen) =
+    let (ledger_db, maybe_blockgen) =
         this.take_out_components_for_shutdown();
     drop(this);
     if let Some(blockgen) = maybe_blockgen {
         blockgen.stop();
         drop(blockgen);
     }
-    let maybe_pos_db = if let Some(pos_handler) = maybe_pos_handler {
-        let maybe_pos_db = pos_handler.stop();
-        drop(pos_handler);
-        maybe_pos_db
-    } else {
-        None
-    };
 
     // Make sure ledger_db is properly dropped, so rocksdb can be closed
     // cleanly
-    let mut graceful = true;
-    graceful &= check_graceful_shutdown(ledger_db);
-    debug!("ledger_db drop: graceful = {}", graceful);
-    if let Some((pos_ledger_db, consensus_db)) = maybe_pos_db {
-        graceful &= check_graceful_shutdown(pos_ledger_db);
-        debug!("pos_ledger_db drop: graceful = {}", graceful);
-        graceful &= check_graceful_shutdown(consensus_db);
-        debug!("consensus_db drop: graceful = {}", graceful);
-    }
-    graceful
+    check_graceful_shutdown(ledger_db)
 }
 
 /// Most Conflux components references block data manager.

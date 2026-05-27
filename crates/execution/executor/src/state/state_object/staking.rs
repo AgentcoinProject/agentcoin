@@ -1,15 +1,11 @@
 use super::{RequireFields, State};
 use crate::{
     internal_contract::{
-        get_settled_param_vote_count, get_settled_pos_staking_for_votes,
-        settle_current_votes, storage_point_prop,
+        get_settled_param_vote_count, storage_point_prop,
     },
     return_if, try_loaded,
 };
-use cfx_parameters::{
-    consensus::ONE_UCFX_IN_DRIP,
-    consensus_internal::MINING_REWARD_TANZANITE_IN_UCFX,
-};
+use cfx_parameters::consensus::ONE_UAGENTIC_IN_DRIP;
 use cfx_statedb::{
     global_params::{
         AccumulateInterestRate, InterestRate, PowBaseReward, TotalStaking,
@@ -128,8 +124,17 @@ impl State {
     }
 }
 
+impl State {
+    pub fn inc_distributable_pos_interest(
+        &mut self, _block_number: u64,
+    ) -> DbResult<()> {
+        // PoS was removed, so this is a no-op stub.
+        Ok(())
+    }
+}
+
 pub fn initialize_or_update_dao_voted_params(
-    state: &mut State, cip105: bool,
+    state: &mut State, _cip105: bool,
 ) -> DbResult<()> {
     let vote_count = get_settled_param_vote_count(state).expect("db error");
     debug!(
@@ -137,21 +142,16 @@ pub fn initialize_or_update_dao_voted_params(
         vote_count
     );
     debug!(
-        "before pos interest: {} base_reward:{}",
+        "before interest: {} base_reward:{}",
         state.global_stat.refr::<InterestRate>(),
         state.global_stat.refr::<PowBaseReward>(),
     );
 
-    // If pos_staking has not been set before, this will be zero and the
-    // vote count will always be sufficient, so we do not need to
-    // check if CIP105 is enabled here.
-    let pos_staking_for_votes = get_settled_pos_staking_for_votes(state)?;
-    // If the internal contract is just initialized, all votes are zero and
-    // the parameters remain unchanged.
+    // Update interest rate from votes
     *state.global_stat.val::<InterestRate>() =
         vote_count.pos_reward_interest.compute_next_params(
             state.global_stat.get::<InterestRate>(),
-            pos_staking_for_votes,
+            U256::zero(),
         );
 
     // Initialize or update PoW base reward.
@@ -159,15 +159,15 @@ pub fn initialize_or_update_dao_voted_params(
     if !pow_base_reward.is_zero() {
         *pow_base_reward = vote_count
             .pow_base_reward
-            .compute_next_params(*pow_base_reward, pos_staking_for_votes);
+            .compute_next_params(*pow_base_reward, U256::zero());
     } else {
         *pow_base_reward =
-            (MINING_REWARD_TANZANITE_IN_UCFX * ONE_UCFX_IN_DRIP).into();
+            U256::from(cfx_parameters::consensus_internal::INITIAL_BASE_MINING_REWARD_IN_UAGENTIC)
+            * U256::from(ONE_UAGENTIC_IN_DRIP);
     }
 
     // Only write storage_collateral_refund_ratio if it has been set in the
     // db. This keeps the state unchanged before cip107 is enabled.
-    // TODO: better way in check if cip107 encabled.
     let old_storage_point_prop =
         state.get_system_storage(&storage_point_prop())?;
     if !old_storage_point_prop.is_zero() {
@@ -176,7 +176,7 @@ pub fn initialize_or_update_dao_voted_params(
             storage_point_prop().to_vec(),
             vote_count.storage_point_prop.compute_next_params(
                 old_storage_point_prop,
-                pos_staking_for_votes,
+                U256::zero(),
             ),
         )?;
     }
@@ -186,16 +186,14 @@ pub fn initialize_or_update_dao_voted_params(
         state.set_base_fee_prop(
             vote_count
                 .base_fee_prop
-                .compute_next_params(old_base_fee_prop, pos_staking_for_votes),
+                .compute_next_params(old_base_fee_prop, U256::zero()),
         )
     }
     debug!(
-        "pos interest: {} base_reward: {}",
+        "interest: {} base_reward: {}",
         state.global_stat.refr::<InterestRate>(),
         state.global_stat.refr::<PowBaseReward>()
     );
-
-    settle_current_votes(state, cip105)?;
 
     Ok(())
 }

@@ -12,7 +12,6 @@ mod fee_history_cache_entry;
 pub mod filter;
 pub mod log;
 mod phantom_block;
-pub mod pos;
 pub mod pos_economics;
 pub mod provenance;
 pub mod pubsub;

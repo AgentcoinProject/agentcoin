@@ -19,7 +19,6 @@ use crate::{
     block_data_manager::BlockDataManager,
     consensus::{
         consensus_inner::consensus_executor::ConsensusExecutionConfiguration,
-        pos_handler::PosVerifier,
     },
     pow::{PowComputer, ProofOfWorkConfig},
     statistics::SharedStatistics,
@@ -39,6 +38,7 @@ use malloc_size_of::{MallocSizeOf, MallocSizeOfOps};
 use parking_lot::{Mutex, RwLock};
 use primitives::EpochId;
 
+use cfx_parameters::consensus::ERA_DEFAULT_EPOCH_COUNT;
 use std::sync::{atomic::AtomicBool, Arc};
 
 /// ConsensusGraph is a layer on top of SynchronizationGraph. A SyncGraph
@@ -99,15 +99,14 @@ impl ConsensusGraph {
         era_genesis_block_hash: &H256, era_stable_block_hash: &H256,
         notifications: Arc<Notifications>,
         execution_conf: ConsensusExecutionConfiguration,
-        verification_config: VerificationConfig, node_type: NodeType,
-        pos_verifier: Arc<PosVerifier>, pivot_hint: Option<Arc<PivotHint>>,
+        verification_config: VerificationConfig,        node_type: NodeType,
+        pivot_hint: Option<Arc<PivotHint>>,
         params: CommonParams,
     ) -> Self {
         let inner =
             Arc::new(RwLock::new(ConsensusGraphInner::with_era_genesis(
                 pow_config,
                 pow.clone(),
-                pos_verifier.clone(),
                 data_man.clone(),
                 conf.inner_conf.clone(),
                 era_genesis_block_hash,
@@ -120,7 +119,6 @@ impl ConsensusGraph {
             execution_conf,
             verification_config,
             conf.bench_mode,
-            pos_verifier.clone(),
         );
         let confirmation_meter = ConfirmationMeter::new();
 
@@ -138,7 +136,6 @@ impl ConsensusGraph {
                 statistics,
                 notifications,
                 node_type,
-                pos_verifier,
                 pivot_hint,
             ),
             confirmation_meter,
@@ -166,8 +163,8 @@ impl ConsensusGraph {
         pow_config: ProofOfWorkConfig, pow: Arc<PowComputer>,
         notifications: Arc<Notifications>,
         execution_conf: ConsensusExecutionConfiguration,
-        verification_conf: VerificationConfig, node_type: NodeType,
-        pos_verifier: Arc<PosVerifier>, pivot_hint: Option<Arc<PivotHint>>,
+        verification_conf: VerificationConfig,        node_type: NodeType,
+        pivot_hint: Option<Arc<PivotHint>>,
         params: CommonParams,
     ) -> Self {
         let genesis_hash = data_man.get_cur_consensus_era_genesis_hash();
@@ -185,7 +182,6 @@ impl ConsensusGraph {
             execution_conf,
             verification_conf,
             node_type,
-            pos_verifier,
             pivot_hint,
             params,
         )
@@ -203,6 +199,42 @@ impl ConsensusGraph {
     pub fn data_manager(&self) -> &Arc<BlockDataManager> { &self.data_man }
 
     pub fn tx_pool(&self) -> &SharedTransactionPool { &self.txpool }
+
+    /// Prune old blocks from memory caches to prevent unbounded memory growth.
+    /// Removes blocks and headers older than `ERA_DEFAULT_EPOCH_COUNT` epochs
+    /// before the current best epoch. This only removes from in-memory caches;
+    /// the database is unaffected — blocks can be re-loaded on demand.
+    pub fn prune_old_blocks(&self) {
+        let best_epoch = self.best_epoch_number();
+        if best_epoch < ERA_DEFAULT_EPOCH_COUNT {
+            return;
+        }
+        let threshold_epoch = best_epoch - ERA_DEFAULT_EPOCH_COUNT;
+
+        let era_genesis_height = self.inner.read().get_cur_era_genesis_height();
+        if threshold_epoch <= era_genesis_height {
+            return;
+        }
+
+        let mut removed = 0u64;
+        let oldest_epoch = era_genesis_height + 1;
+        for epoch in oldest_epoch..threshold_epoch {
+            if let Some(hashes) = self.data_man.all_epoch_set_hashes_from_db(epoch) {
+                for h in &hashes {
+                    self.data_man.remove_block_body(h, false);
+                    self.data_man.remove_block_header(h, false);
+                    removed += 1;
+                }
+            }
+        }
+
+        if removed > 0 {
+            debug!(
+                "DAG pruning: removed {} blocks from memory (epochs {}..{})",
+                removed, oldest_epoch, threshold_epoch - 1
+            );
+        }
+    }
 }
 
 impl Drop for ConsensusGraph {

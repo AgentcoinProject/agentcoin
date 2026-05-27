@@ -8,9 +8,6 @@ mod node;
 mod search;
 mod update;
 
-#[cfg(test)]
-mod tests;
-
 pub use self::{
     config::{
         ConsoliableWeight, Direction, KeyMngTrait, NoWeight,

@@ -1,7 +1,7 @@
 use crate::{
-    account::{Account, CodeInfo},
+    account::{Account, CodeInfo, DepositList, SponsorInfo, VoteStakeList},
     hash::KECCAK_EMPTY,
-    DepositList, SponsorInfo, StorageValue, VoteStakeList,
+    StorageValue,
 };
 use cfx_types::{Address, U256};
 use std::default::Default;

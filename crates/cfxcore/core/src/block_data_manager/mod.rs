@@ -38,7 +38,6 @@ use crate::{
     block_data_manager::{
         db_manager::DBManager, tx_data_manager::TransactionDataManager,
     },
-    consensus::pos_handler::PosVerifier,
 };
 pub use block_data_types::*;
 use cfx_execute_helper::{
@@ -50,7 +49,6 @@ use cfx_internal_common::{
 };
 use db_gc_manager::GCProgress;
 use metrics::{register_meter_with_group, Meter, MeterTimer};
-use primitives::pos::PosBlockId;
 use std::{hash::Hash, path::Path, time::Duration};
 
 lazy_static! {
@@ -603,15 +601,7 @@ impl BlockDataManager {
         Some(result.height())
     }
 
-    /// Return `None` if the header does not exist.
-    /// Return `Some(None)` if the header exist but it does not have a PoS
-    /// reference field.
-    pub fn pos_reference_by_hash(
-        &self, hash: &H256,
-    ) -> Option<Option<PosBlockId>> {
-        self.block_header_by_hash(hash)
-            .map(|header| header.pos_reference().clone())
-    }
+
 
     pub fn compact_block_by_hash(&self, hash: &H256) -> Option<CompactBlock> {
         self.compact_blocks.read().get(hash).map(|b| {
@@ -1186,17 +1176,7 @@ impl BlockDataManager {
         )
     }
 
-    pub fn insert_pos_reward(
-        &self, pos_epoch: u64, pos_reward: &PosRewardInfo,
-    ) {
-        self.db_manager.insert_pos_reward(pos_epoch, pos_reward)
-    }
 
-    pub fn pos_reward_by_pos_epoch(
-        &self, pos_epoch: u64,
-    ) -> Option<PosRewardInfo> {
-        self.db_manager.pos_reward_by_pos_epoch(pos_epoch)
-    }
 
     pub fn remove_epoch_execution_commitment(&self, block_hash: &H256) {
         self.epoch_execution_commitments.write().remove(block_hash);
@@ -1226,7 +1206,7 @@ impl BlockDataManager {
         &self, epoch_hash: &H256, epoch_block_hashes: &Vec<H256>,
         on_local_pivot: bool, update_trace: bool,
         reward_execution_info: &Option<RewardExecutionInfo>,
-        pos_verifier: &PosVerifier, evm_chain_id: u32,
+        evm_chain_id: u32,
     ) -> bool {
         if !self.epoch_executed(epoch_hash) {
             return false;
@@ -1342,55 +1322,7 @@ impl BlockDataManager {
                 }
             }
         }
-        let me_height = self.block_height_by_hash(epoch_hash).unwrap();
-        if pos_verifier.pos_option().is_some() && me_height != 0 {
-            // Check if stored pos reward is on pivot.
-            let pivot_block_header = self
-                .block_header_by_hash(epoch_hash)
-                .expect("header exists");
-            let maybe_parent_pos_ref = self
-                .block_header_by_hash(&pivot_block_header.parent_hash()) // `None` only for genesis.
-                .and_then(|parent| parent.pos_reference().clone());
-            if pos_verifier.is_enabled_at_height(me_height)
-                && maybe_parent_pos_ref.is_some()
-                && maybe_parent_pos_ref != *pivot_block_header.pos_reference()
-            {
-                if let Some((pos_epoch, _)) = pos_verifier
-                    .get_reward_distribution_event(
-                        pivot_block_header.pos_reference().as_ref().unwrap(),
-                        maybe_parent_pos_ref.as_ref().unwrap(),
-                    )
-                    .as_ref()
-                    .and_then(|x| x.first())
-                {
-                    if let Some(pos_reward) =
-                        self.pos_reward_by_pos_epoch(*pos_epoch)
-                    {
-                        if pos_reward.execution_epoch_hash != *epoch_hash {
-                            // The stored pos reward is executed in another
-                            // epoch, so we need to
-                            // reexecute this epoch to restore the pos reward of
-                            // the current pivot.
-                            return false;
-                        }
-                    }
-                }
-            }
 
-            trace!(
-                "staking events update: height={}, new={}",
-                me_height,
-                epoch_hash,
-            );
-            if let Err(e) = pos_verifier.consensus_db().put_staking_events(
-                me_height,
-                *epoch_hash,
-                epoch_staking_events,
-            ) {
-                error!("epoch_executed err={:?}", e);
-                return false;
-            }
-        }
 
         true
     }
@@ -1596,6 +1528,31 @@ impl BlockDataManager {
     ) -> Vec<usize> {
         self.tx_data_manager
             .find_missing_tx_indices_encoded(compact_block)
+    }
+
+    /// Build a full Block from a fully reconstructed CompactBlock.
+    /// The caller must have already called find_missing_tx_indices_encoded
+    /// to populate reconstructed_txns.
+    pub fn build_block_from_compact(
+        &self, compact_block: &CompactBlock,
+    ) -> Result<Block, DecoderError> {
+        let header = self
+            .block_header_by_hash(&compact_block.hash())
+            .ok_or_else(|| {
+                DecoderError::Custom("Missing block header for compact block")
+            })?;
+        let mut transactions = Vec::with_capacity(compact_block.reconstructed_txns.len());
+        for tx_opt in &compact_block.reconstructed_txns {
+            match tx_opt {
+                Some(tx) => transactions.push(tx.clone()),
+                None => {
+                    return Err(DecoderError::Custom(
+                        "Compact block not fully reconstructed",
+                    ));
+                }
+            }
+        }
+        Ok(Block::new((*header).clone(), transactions))
     }
 
     /// Caller should make sure the state exists.

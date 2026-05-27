@@ -30,9 +30,6 @@ criterion = { workspace = true }
 serde_json = { workspace = true }
 itertools = { workspace = true }
 
-[[bench]]
-name = "benchmark"
-harness = false
 
 # Unfortunately cfg test attributes doesn't work across crates,
 # we have to define a feature for test code.

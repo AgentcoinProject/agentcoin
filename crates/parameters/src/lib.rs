@@ -35,11 +35,11 @@ pub mod consensus {
 
     pub const TRANSACTION_DEFAULT_EPOCH_BOUND: u64 = 100000;
 
-    pub const GENESIS_GAS_LIMIT: u64 = 30_000_000;
+    pub const GENESIS_GAS_LIMIT: u64 = 200_000_000;
 
-    pub const ONE_CFX_IN_DRIP: u64 = 1_000_000_000_000_000_000;
+    pub const ONE_AGENTIC_IN_DRIP: u64 = 1_000_000_000_000_000_000;
 
-    pub const ONE_UCFX_IN_DRIP: u64 = 1_000_000_000_000;
+    pub const ONE_UAGENTIC_IN_DRIP: u64 = 1_000_000_000_000;
 
     pub const ONE_GDRIP_IN_DRIP: u64 = 1_000_000_000;
 
@@ -54,7 +54,7 @@ pub mod consensus {
 }
 
 pub mod consensus_internal {
-    use crate::consensus::{ONE_CFX_IN_DRIP, ONE_GDRIP_IN_DRIP};
+    use crate::consensus::{ONE_AGENTIC_IN_DRIP, ONE_GDRIP_IN_DRIP};
 
     /// `REWARD_EPOCH_COUNT` needs to be larger than
     /// `ANTICONE_PENALTY_UPPER_EPOCH_COUNT`. If we cannot cache receipts of
@@ -65,14 +65,16 @@ pub mod consensus_internal {
     pub const ANTICONE_PENALTY_RATIO: u64 = 100;
     /// The maximum number of blocks to be executed in each epoch
     pub const EPOCH_EXECUTED_BLOCK_BOUND: usize = 200;
-    // The initial base mining reward in uCFX.
-    pub const INITIAL_BASE_MINING_REWARD_IN_UCFX: u64 = 7_000_000;
-    // The average number of blocks mined per quarter.
-    pub const MINED_BLOCK_COUNT_PER_QUARTER: u64 = 15_768_000;
+    // The initial base mining reward in uagentic (0.25 agentic = 250,000 uagentic).
+    pub const INITIAL_BASE_MINING_REWARD_IN_UAGENTIC: u64 = 250_000;
+    // The average number of blocks mined per quarter (1s blocks).
+    pub const MINED_BLOCK_COUNT_PER_QUARTER: u64 = 7_889_400;
 
-    pub const MINING_REWARD_TANZANITE_IN_UCFX: u64 = 2_000_000;
-    pub const GENESIS_TOKEN_COUNT_IN_CFX: u64 = 5_000_000_000;
-    pub const TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_CFX: u64 = 800_000_000;
+    // Tail emission floor in uagentic (0.075 agentic = 75,000 uagentic).
+    pub const MINING_REWARD_FLOOR_IN_UAGENTIC: u64 = 75_000;
+    // Zero premine: all tokens come from mining.
+    pub const GENESIS_TOKEN_COUNT_IN_AGENTIC: u64 = 0;
+    pub const TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_AGENTIC: u64 = 0;
 
     // How many quarters that the mining reward keep decaying.
     pub const MINING_REWARD_DECAY_PERIOD_IN_QUARTER: usize = 32;
@@ -107,19 +109,17 @@ pub mod consensus_internal {
     pub const CONFIRMATION_METER_UPDATE_FREQUENCY: usize = 20;
 
     // The number of blocks to settle a DAO parameter vote.
-    // It's set to two months now.
-    pub const DAO_PARAMETER_VOTE_PERIOD: u64 =
-        super::staking::BLOCKS_PER_DAY * 30 * 2;
+    pub const DAO_PARAMETER_VOTE_PERIOD: u64 = 200000000;
     // DAO votes are only effective if the total vote count reaches this minimal
     // percentage of pos staking tokens.
     // The condition is checked against each voted parameter separately.
     pub const DAO_MIN_VOTE_PERCENTAGE: u64 = 5;
 
     /// The initial storage point proportion after CIP107 is enabled.
-    pub const CIP107_STORAGE_POINT_PROP_INIT: u64 = ONE_CFX_IN_DRIP;
+    pub const CIP107_STORAGE_POINT_PROP_INIT: u64 = ONE_AGENTIC_IN_DRIP;
 
     /// The initial base price share proportion after CIP137 is enabled.
-    pub const CIP137_BASEFEE_PROP_INIT: u64 = ONE_CFX_IN_DRIP;
+    pub const CIP137_BASEFEE_PROP_INIT: u64 = ONE_AGENTIC_IN_DRIP;
 
     /// The initial and minimum base price
     pub const INITIAL_1559_CORE_BASE_PRICE: u64 = ONE_GDRIP_IN_DRIP;
@@ -193,14 +193,19 @@ pub mod pow {
     // This factor N controls the bound of each difficulty adjustment.
     // The new difficulty should be in the range of [(1-1/N)*D, (1+1/N)*D],
     // where D is the old difficulty.
-    pub const DIFFICULTY_ADJUSTMENT_FACTOR: usize = 2;
-    pub const DIFFICULTY_ADJUSTMENT_EPOCH_PERIOD: u64 = 5000;
-    pub const DIFFICULTY_ADJUSTMENT_EPOCH_PERIOD_CIP: u64 = 250;
+    // Factor 10 = ±10% cap per adjustment period for stable 1s block times.
+    // Note: This is 10%, NOT 12.5%. Each period adjusts at most ±1/10.
+    pub const DIFFICULTY_ADJUSTMENT_FACTOR: usize = 10;
+    // Adjustment period: 300 epochs (~5 minutes at 1s/block).
+    // Each period covers ~300s of mining at 1s/block (300 blocks).
+    pub const DIFFICULTY_ADJUSTMENT_EPOCH_PERIOD: u64 = 300;
+    // CIP period: 100 blocks (~100s) for responsive adjustments after hardfork.
+    pub const DIFFICULTY_ADJUSTMENT_EPOCH_PERIOD_CIP: u64 = 100;
     // Time unit is micro-second (usec)
-    // We target two blocks per second. This strikes a good balance between the
-    // growth of the metadata, the memory consumption of the consensus graph,
-    // and the confirmation speed
-    pub const TARGET_AVERAGE_BLOCK_GENERATION_PERIOD: u64 = 500000;
+    // We target one block every 1 second.
+    // This gives fast 1s confirmation times while keeping the consensus
+    // graph manageable (each block references only recent blocks).
+    pub const TARGET_AVERAGE_BLOCK_GENERATION_PERIOD: u64 = 1_000_000;
     pub const INITIAL_DIFFICULTY: u64 = 20_000_000_000;
 }
 
@@ -217,7 +222,7 @@ pub mod block {
     // second. This would allow us to have 2000 simple payment transactions
     // per block. With two blocks per second, we will have 4000TPS at the
     // peak with only simple payment, which is good enough for now.
-    pub const MAX_BLOCK_SIZE_IN_BYTES: usize = 200 * 1024;
+    pub const MAX_BLOCK_SIZE_IN_BYTES: usize = 2 * 1024 * 1024;
     // The maximum number of transactions to be packed in a block given
     // `MAX_BLOCK_SIZE_IN_BYTES`, assuming 50-byte transactions.
     pub const ESTIMATED_MAX_BLOCK_SIZE_IN_TRANSACTION_COUNT: usize = 4096;
@@ -290,62 +295,34 @@ pub mod block {
 }
 
 pub mod staking {
-    use super::pow::TARGET_AVERAGE_BLOCK_GENERATION_PERIOD;
-    use crate::consensus::ONE_CFX_IN_DRIP;
     use cfx_types::U256;
-
-    /// This is the number of blocks per second.
-    pub const BLOCKS_PER_SECOND: u64 =
-        1000000 / TARGET_AVERAGE_BLOCK_GENERATION_PERIOD;
-    /// This is the number of blocks per hour.
-    pub const BLOCKS_PER_HOUR: u64 = BLOCKS_PER_SECOND * 60 * 60;
-    /// This is the number of blocks per day.
-    pub const BLOCKS_PER_DAY: u64 = BLOCKS_PER_SECOND * 60 * 60 * 24;
-    /// This is the number of blocks per year.
-    pub const BLOCKS_PER_YEAR: u64 = BLOCKS_PER_DAY * 365;
-    /// The inverse of interest rate
-    pub const INVERSE_INTEREST_RATE: u64 = 25;
 
     /// This is the storage collateral units for each KiB of code, amount in
     /// COLLATERAL_UNITs. Code collateral is calculated by each whole KiB
     /// rounding upwards.
     pub const CODE_COLLATERAL_UNITS_PER_KI_BYTES: u64 = 512;
     /// This is the storage collateral units to deposit for one key/value pair
-    /// in storage. 1 CFX for 16 key value entries.
+    /// in storage.
     pub const COLLATERAL_UNITS_PER_STORAGE_KEY: u64 = 64;
 
+    pub const BLOCKS_PER_YEAR: u64 =
+        365 * 24 * 60 * 60 * 1_000_000 / super::pow::TARGET_AVERAGE_BLOCK_GENERATION_PERIOD;
+    pub const BLOCKS_PER_DAY: u64 = BLOCKS_PER_YEAR / 365;
+    pub const BLOCKS_PER_HOUR: u64 = BLOCKS_PER_DAY / 24;
+    pub const BLOCKS_PER_SECOND: u64 = BLOCKS_PER_HOUR / 60 / 60;
+
     lazy_static! {
+        pub static ref ACCUMULATED_INTEREST_RATE_SCALE: U256 =
+            U256::from(BLOCKS_PER_YEAR) << 80;
+        pub static ref INITIAL_INTEREST_RATE_PER_BLOCK: U256 =
+            U256::from(40000);
         /// This is the unit of storage collateral to deposit
         pub static ref DRIPS_PER_STORAGE_COLLATERAL_UNIT: U256 =
-            (ONE_CFX_IN_DRIP / 1024).into();
+            (1000000000000000000u64 / 1024).into();
         /// The collaterals in drips for one key/value pair in storage.
         pub static ref COLLATERAL_DRIPS_PER_STORAGE_KEY: U256 =
             *DRIPS_PER_STORAGE_COLLATERAL_UNIT
             * COLLATERAL_UNITS_PER_STORAGE_KEY;
-        /// This is the scale factor for accumulated interest rate:
-        /// `BLOCKS_PER_YEAR * 2 ^ 80`.
-        /// The actual accumulate interest rate stored will be
-        /// `accumulate_interest_rate / INTEREST_RATE_SCALE`.
-        pub static ref ACCUMULATED_INTEREST_RATE_SCALE: U256 =
-            U256::from(BLOCKS_PER_YEAR) << 80;
-        /// The initial annual interest is 4%, which means the initial interest
-        /// rate per block will be
-        /// `4% / BLOCKS_PER_YEAR`. We will multiply it with scale factor and
-        /// store it as an integer.
-        /// This is the scale factor of initial interest rate per block.
-        pub static ref INTEREST_RATE_PER_BLOCK_SCALE: U256 =
-            U256::from(BLOCKS_PER_YEAR * 1000000);
-        /// This is the initial interest rate per block with scale:
-        /// `4% / BLOCKS_PER_YEAR * INTEREST_RATE_PER_BLOCK_SCALE`.
-        pub static ref INITIAL_INTEREST_RATE_PER_BLOCK: U256 =
-            U256::from(40000);
-        /// This is the service charge rate for withdraw,
-        /// `SERVICE_CHARGE_RATE /
-        /// SERVICE_CHARGE_RATE_SCALE = 0.05%`
-        pub static ref SERVICE_CHARGE_RATE: U256 = U256::from(5);
-        pub static ref SERVICE_CHARGE_RATE_SCALE: U256 = U256::from(10000);
-        /// This controls the tokens required for one PoS vote
-        pub static ref POS_VOTE_PRICE: U256 = U256::from(1000)*ONE_CFX_IN_DRIP;
     }
 
     pub fn code_collateral_units(len: usize) -> u64 {
@@ -469,5 +446,4 @@ pub const RATIO_BASE_HUNDRED: u64 = 100;
 
 pub struct DaoControlParameters {
     pub pow_base_reward: U256,
-    pub pos_annual_interest_rate: U256,
 }

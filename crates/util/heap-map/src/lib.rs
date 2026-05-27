@@ -1,5 +1,3 @@
-#[cfg(test)]
-mod tests;
 
 use malloc_size_of_derive::MallocSizeOf as DeriveMallocSizeOf;
 use std::{cmp::Ordering, collections::HashMap, fmt::Debug, hash};

@@ -210,6 +210,16 @@ pub mod msg_sender {
                 "network_connection_data_counter",
                 "new_block_hashes_counter"
             );
+        static ref NEW_COMPACT_BLOCK_METER: Arc<dyn Meter> =
+            register_meter_with_group(
+                "network_connection_data",
+                "new_compact_block"
+            );
+        static ref NEW_COMPACT_BLOCK_COUNTER: Arc<dyn Meter> =
+            register_meter_with_group(
+                "network_connection_data_counter",
+                "new_compact_block_counter"
+            );
         static ref GET_BLOCKS_RESPONSE_METER: Arc<dyn Meter> =
             register_meter_with_group(
                 "network_connection_data",
@@ -339,6 +349,10 @@ pub mod msg_sender {
             msgid::NEW_BLOCK_HASHES => {
                 NEW_BLOCK_HASHES_METER.mark(size);
                 NEW_BLOCK_HASHES_COUNTER.mark(1);
+            }
+            msgid::NEW_COMPACT_BLOCK => {
+                NEW_COMPACT_BLOCK_METER.mark(size);
+                NEW_COMPACT_BLOCK_COUNTER.mark(1);
             }
             msgid::GET_BLOCKS_RESPONSE => {
                 GET_BLOCKS_RESPONSE_METER.mark(size);

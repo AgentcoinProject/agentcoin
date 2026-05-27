@@ -256,7 +256,7 @@ impl MallocSizeOf for CompactBlock {
 }
 
 impl CompactBlock {
-    const SHORT_ID_SIZE_IN_BYTES: usize = 6;
+    pub const SHORT_ID_SIZE_IN_BYTES: usize = 6;
 
     pub fn len(&self) -> usize {
         self.tx_short_ids.len() / CompactBlock::SHORT_ID_SIZE_IN_BYTES

@@ -1,10 +1,10 @@
 [workspace]
+debug = 0
+incremental = false
 resolver = "2"
 exclude = ["tools"]
 members = [
     # bins
-    "bins/cfx_store",
-    "bins/cfx_key",
     "bins/conflux",
     # libs
     "crates/cfx_bytes",
@@ -14,8 +14,6 @@ members = [
     "crates/stratum",
     "crates/accounts",
     "crates/blockgen",
-    "crates/cfx_key",
-    "crates/cfx_store",
     "crates/dbs/db",
     "crates/dbs/kvdb-rocksdb",
     "crates/dbs/db-errors",
@@ -68,33 +66,28 @@ members = [
     "crates/rpc/rpc-utils",
     "crates/rpc/rpc-builder",
     "crates/rpc/rpc-cfx-impl",
-    "crates/rpc/rpc-cfx-api",
-    "crates/pos/common/bounded-executor",
-    "crates/pos/common/logger",
-    "crates/pos/config/global-constants",
-    "crates/pos/consensus/consensus-types",
-    "crates/pos/config/config",
-    "crates/pos/consensus/executor",
-    "crates/pos/consensus/safety-rules",
-    "crates/pos/crypto/crypto",
-    "crates/pos/crypto/crypto-derive",
-    "crates/pos/secure/storage",
-    "crates/pos/storage/accumulator",
-    "crates/pos/storage/cached-pos-ledger-db",
-    "crates/pos/storage/pos-ledger-db",
-    "crates/pos/storage/schemadb",
-    "crates/pos/storage/state-view",
-    "crates/pos/storage/storage-interface",
-    "crates/pos/types/executor-types",
-    "crates/pos/types/move-core-types",
-    "crates/pos/types/pow-types",
-    "crates/pos/types/types",
+    "crates/rpc/rpc-cfx-api",    
     "crates/rpc/rpc-middlewares",
     "crates/tasks",
     "crates/eest_types",
     "crates/config",
     "crates/cfxcore/types",
     "crates/cfxcore/pow",
+    "crates/pos/types/pow-types",
+    "crates/pos/types/types",
+    "crates/pos/types/move-core-types",
+    "crates/pos/types/executor-types",
+    "crates/pos/crypto/crypto",
+    "crates/pos/crypto/crypto-derive",
+    "crates/pos/common/logger",
+    "crates/pos/common/bounded-executor",
+    "crates/pos/common/channel",
+    "crates/pos/consensus/consensus-types",
+    # "crates/pos/config/global-constants",  # removed — PoS-only
+    # "crates/pos/config/config",            # removed — PoS-only
+    "crates/pos/storage/state-view",
+    "crates/pos/storage/storage-interface",
+    "crates/pos/storage/accumulator",
     "crates/cfxcore/errors", 
     "crates/util/mallocator",
 ]
@@ -189,29 +182,32 @@ cfx-rpc-builder = { path = "./crates/rpc/rpc-builder" }
 cfx-rpc-cfx-impl = { path = "./crates/rpc/rpc-cfx-impl" }
 cfx-rpc-common-impl = { path = "./crates/rpc/rpc-common-impl" }
 cfx-rpc-middlewares = { path = "./crates/rpc/rpc-middlewares" }
-bounded-executor = { path = "./crates/pos/common/bounded-executor" }
-#diem-channel = { path = "./crates/pos/common/channel", package = "channel" }
-channel = { path = "./crates/pos/common/channel" }
-diem-logger = { path = "./crates/pos/common/logger" }
-diem-global-constants = { path = "./crates/pos/config/global-constants" }
-diem-config = { path = "./crates/pos/config/config" }
-consensus-types = { path = "./crates/pos/consensus/consensus-types" }
-executor = { path = "./crates/pos/consensus/executor" }
-safety-rules = { path = "./crates/pos/consensus/safety-rules" }
+cfx-tasks = { path = "./crates/tasks" }
+pow-types = { path = "./crates/pos/types/pow-types" }
+# diem-crypto uses Conflux's custom address format (CIP-37 base32), not standard Ethereum hex.
+# This is a legacy Diem/Libra BLS crypto crate adapted for the Conflux PoS consensus.
+# The 'crypto' naming is historical — it handles BLS key operations for validator signatures.
 diem-crypto = { path = "./crates/pos/crypto/crypto" }
 diem-crypto-derive = { path = "./crates/pos/crypto/crypto-derive" }
-diem-secure-storage = { path = "./crates/pos/secure/storage" }
-accumulator = { path = "./crates/pos/storage/accumulator" }
-cached-pos-ledger-db = { path = "./crates/pos/storage/cached-pos-ledger-db" }
-pos-ledger-db = { path = "./crates/pos/storage/pos-ledger-db" }
-schemadb = { path = "./crates/pos/storage/schemadb" }
-diem-state-view = { path = "./crates/pos/storage/state-view" }
-storage-interface = { path = "./crates/pos/storage/storage-interface" }
-executor-types = { path = "./crates/pos/types/executor-types" }
-move-core-types = { path = "./crates/pos/types/move-core-types" }
-pow-types = { path = "./crates/pos/types/pow-types" }
 diem-types = { path = "./crates/pos/types/types" }
-cfx-tasks = { path = "./crates/tasks" }
+move-core-types = { path = "./crates/pos/types/move-core-types" }
+diem-logger = { path = "./crates/pos/common/logger" }
+bounded-executor = { path = "./crates/pos/common/bounded-executor" }
+channel = { path = "./crates/pos/common/channel" }
+consensus-types = { path = "./crates/pos/consensus/consensus-types" }
+executor-types = { path = "./crates/pos/types/executor-types" }
+# diem-global-constants = { path = "./crates/pos/config/global-constants" }  # removed — PoS-only
+# diem-config = { path = "./crates/pos/config/config" }                      # removed — PoS-only
+diem-state-view = { path = "./crates/pos/storage/state-view" }
+accumulator = { path = "./crates/pos/storage/accumulator" }
+storage-interface = { path = "./crates/pos/storage/storage-interface" }
+diem-log-derive = { path = "./crates/pos/common/logger/derive" }
+# diem-secure-storage = { path = "./crates/pos/secure/storage" }  # removed — PoS-only
+# schemadb = { path = "./crates/pos/storage/schemadb" }
+# pos-ledger-db = { path = "./crates/pos/storage/pos-ledger-db" }
+# cached-pos-ledger-db = { path = "./crates/pos/storage/cached-pos-ledger-db" }
+# executor = { path = "./crates/pos/consensus/executor" }
+# safety-rules = { path = "./crates/pos/consensus/safety-rules" }
 # eest_types = { path = "./crates/eest_types" }
 cfx-config = { path = "./crates/config" }
 cfx-mallocator-utils = { path = "./crates/util/mallocator" }

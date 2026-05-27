@@ -31,9 +31,7 @@ rustc-hex = { workspace = true }
 solidity-abi = { workspace = true }
 solidity-abi-derive = { workspace = true }
 sha3-macro = { workspace = true }
-bls-signatures = { workspace = true }
 tiny-keccak = { workspace = true,  features = ["keccak"]}
-diem-types = { workspace = true }
 pow-types = { workspace = true }
 impl-trait-for-tuples = { workspace = true }
 impl-tools = { workspace = true }

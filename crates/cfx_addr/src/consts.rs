@@ -38,8 +38,8 @@ pub const BASE32_CHARS: &str = "abcdefghijklmnopqrstuvwxyz0123456789";
 pub const EXCLUDE_CHARS: [char; 4] = ['o', 'i', 'l', 'q'];
 
 // network prefix
-pub const MAINNET_PREFIX: &str = "cfx";
-pub const TESTNET_PREFIX: &str = "cfxtest";
+pub const MAINNET_PREFIX: &str = "agentic";
+pub const TESTNET_PREFIX: &str = "agentict";
 pub const NETWORK_ID_PREFIX: &str = "net";
 
 // address types

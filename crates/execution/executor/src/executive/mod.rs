@@ -5,8 +5,6 @@ pub mod executed;
 pub mod execution_outcome;
 mod fresh_executive;
 mod pre_checked_executive;
-#[cfg(test)]
-mod tests;
 pub mod transact_options;
 
 use cfx_rpc_eth_types::BlockOverrides;
@@ -158,29 +156,4 @@ pub fn eip7623_required_gas(data: &[u8], spec: &ConsensusGasSpec) -> u64 {
     };
 
     spec.tx_gas as u64 + data.iter().map(byte_floor_gas).sum::<u64>()
-}
-
-#[cfg(test)]
-pub mod test_util {
-    use crate::{
-        executive_observer::TracerTrait, stack::accrue_substate,
-        substate::Substate,
-    };
-    use cfx_statedb::Result as DbResult;
-    use cfx_vm_interpreter::FinalizationResult;
-    use cfx_vm_types::{self as vm, ActionParams};
-
-    use super::{pre_checked_executive::exec_vm, ExecutiveContext};
-
-    impl<'a> ExecutiveContext<'a> {
-        pub fn call_for_test(
-            &mut self, params: ActionParams, substate: &mut Substate,
-            tracer: &mut dyn TracerTrait,
-        ) -> DbResult<vm::Result<FinalizationResult>> {
-            let mut frame_result = exec_vm(self, params, tracer)?;
-            accrue_substate(substate, &mut frame_result);
-
-            Ok(frame_result.map(Into::into))
-        }
-    }
 }

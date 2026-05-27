@@ -9,7 +9,6 @@ pub mod consensus_inner;
 pub mod debug_recompute;
 mod pastset_cache;
 pub mod pivot_hint;
-pub mod pos_handler;
 mod statistics;
 
 pub use crate::consensus::consensus_inner::{

@@ -14,7 +14,7 @@ use super::observer::{
     gasman::GasLimitEstimationKey,
     Observer,
 };
-use cfx_parameters::{consensus::ONE_CFX_IN_DRIP, staking::*};
+use cfx_parameters::{consensus::ONE_AGENTIC_IN_DRIP, staking::*};
 use cfx_statedb::Result as DbResult;
 use cfx_types::{
     address_util::AddressUtil, Address, AddressSpaceUtil, Space, U256,
@@ -81,7 +81,7 @@ impl<'a> EstimationContext<'a> {
             // CFX.
             let balance_inc = min(
                 tx.value().saturating_add(
-                    U256::from(1_000_000_000) * ONE_CFX_IN_DRIP,
+                    U256::from(1_000_000_000) * ONE_AGENTIC_IN_DRIP,
                 ),
                 U256::one().shl(128),
             );

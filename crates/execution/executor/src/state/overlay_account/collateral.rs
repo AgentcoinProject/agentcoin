@@ -1,4 +1,4 @@
-use cfx_parameters::consensus::ONE_CFX_IN_DRIP;
+use cfx_parameters::consensus::ONE_AGENTIC_IN_DRIP;
 use cfx_types::U256;
 use primitives::account::StoragePoints;
 
@@ -105,7 +105,7 @@ impl OverlayAccount {
         let total_collateral = self.sponsor_info.sponsor_balance_for_collateral
             + self.collateral_for_storage;
         let changed_storage_points =
-            total_collateral * prop / (U256::from(ONE_CFX_IN_DRIP) + prop);
+            total_collateral * prop / (U256::from(ONE_AGENTIC_IN_DRIP) + prop);
         let mut storage_points = StoragePoints {
             unused: changed_storage_points,
             used: U256::zero(),

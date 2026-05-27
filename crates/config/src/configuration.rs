@@ -48,10 +48,7 @@ use cfxcore::{
     transaction_pool::TxPoolConfig,
     NodeType,
 };
-use diem_types::term_state::{
-    pos_state_config::PosStateConfig, IN_QUEUE_LOCKED_VIEWS,
-    OUT_QUEUE_LOCKED_VIEWS, ROUND_PER_TERM, TERM_ELECTED_SIZE, TERM_MAX_SIZE,
-};
+
 use jsonrpsee::server::ServerConfigBuilder;
 use metrics::MetricsConfiguration;
 use network::DiscoveryConfiguration;
@@ -142,8 +139,8 @@ build_config! {
         // Genesis section.
         (adaptive_weight_beta, (u64), ADAPTIVE_WEIGHT_DEFAULT_BETA)
         (anticone_penalty_ratio, (u64), ANTICONE_PENALTY_RATIO)
-        (chain_id, (Option<u32>), None)
-        (evm_chain_id, (Option<u32>), None)
+        (chain_id, (Option<u32>), Some(20260u32))
+        (evm_chain_id, (Option<u32>), Some(20260u32))
         (execute_genesis, (bool), true)
         (default_transition_time, (Option<u64>), None)
         // Snapshot Epoch Count is a consensus parameter. This flag overrides
@@ -270,12 +267,21 @@ build_config! {
         (max_outgoing_peers, (usize), 8)
         (max_outgoing_peers_archive, (Option<usize>), None)
         (max_peers_tx_propagation, (usize), 128)
-        (max_unprocessed_block_size_mb, (usize), (128))
+        (max_unprocessed_block_size_mb, (usize), (256))
+        // Block pipeline depth - max blocks in validation queue before dropping
+        (max_pipeline_queue_depth, (usize), (200))
+        // Block relay bandwidth ceiling in MB/s (5 MB/s default) to prevent relay choking
+        (block_relay_bandwidth_mbps, (f64), (5.0))
+        // PoW node instance ID for unique seed generation per node
+        (pow_node_instance_id, (Option<u64>), None)
+        // CPU affinity - pin threads to specific cores (disabled by default)
+        (cpu_affinity_enabled, (bool), false)
+        (cpu_affinity_start_core, (usize), 0)
         (min_peers_tx_propagation, (usize), 8)
         (min_phase_change_normal_peer_count, (usize), 3)
         (received_tx_index_maintain_timeout_ms, (u64), 300_000)
         (request_block_with_public, (bool), false)
-        (send_tx_period_ms, (u64), 1300)
+        (send_tx_period_ms, (u64), 500)
         (snapshot_candidate_request_timeout_ms, (u64), 10_000)
         (snapshot_chunk_request_timeout_ms, (u64), 30_000)
         (snapshot_manifest_request_timeout_ms, (u64), 30_000)
@@ -303,7 +309,7 @@ build_config! {
         (net_key, (Option<String>), None)
         (node_table_timeout_s, (u64), 300)
         (node_table_promotion_timeout_s, (u64), 3 * 24 * 3600)
-        (session_ip_limits, (String), "1,8,4,2".into())
+        (session_ip_limits, (String), "8,8,4,2".into())
         (subnet_quota, (usize), 128)
 
         // Transaction cache/transaction pool section.
@@ -373,34 +379,10 @@ build_config! {
 
         // TreeGraph Section.
         (is_consortium, (bool), false)
-        (pos_config_path, (Option<String>), Some("./pos_config/pos_config.yaml".to_string()))
-        (pos_genesis_pivot_decision, (Option<H256>), None)
         (vrf_proposal_threshold, (U256), U256::from_str("1111111111111100000000000000000000000000000000000000000000000000").unwrap())
         // Deferred epoch count before a confirmed epoch.
-        (pos_pivot_decision_defer_epoch_count, (u64), 50)
         (cip113_pivot_decision_defer_epoch_count, (u64), 20)
         (cip113_transition_height, (u64), u64::MAX)
-        (pos_reference_enable_height, (u64), u64::MAX)
-        (pos_initial_nodes_path, (String), "./pos_config/initial_nodes.json".to_string())
-        (pos_private_key_path, (String), "./pos_config/pos_key".to_string())
-        (pos_round_per_term, (u64), ROUND_PER_TERM)
-        (pos_term_max_size, (usize), TERM_MAX_SIZE)
-        (pos_term_elected_size, (usize), TERM_ELECTED_SIZE)
-        (pos_in_queue_locked_views, (u64), IN_QUEUE_LOCKED_VIEWS)
-        (pos_out_queue_locked_views, (u64), OUT_QUEUE_LOCKED_VIEWS)
-        (pos_cip99_transition_view, (u64), u64::MAX)
-        (pos_cip99_in_queue_locked_views, (u64), IN_QUEUE_LOCKED_VIEWS)
-        (pos_cip99_out_queue_locked_views, (u64), OUT_QUEUE_LOCKED_VIEWS)
-        (nonce_limit_transition_view, (u64), u64::MAX)
-        (pos_cip136_transition_view, (u64), u64::MAX)
-        (pos_cip136_in_queue_locked_views, (u64), IN_QUEUE_LOCKED_VIEWS)
-        (pos_cip136_out_queue_locked_views, (u64), OUT_QUEUE_LOCKED_VIEWS)
-        (pos_cip136_round_per_term, (u64), ROUND_PER_TERM)
-        (pos_cip156_transition_view, (u64), u64::MAX)
-        // 6 months with 30s rounds
-        (pos_cip156_dispute_locked_views, (u64), 6 * 30 * 24 * 60 * 2)
-        (dev_pos_private_key_encryption_password, (Option<String>), None)
-        (pos_started_as_voter, (bool), true)
 
         // Light node section
         (ln_epoch_request_batch_size, (Option<usize>), None)
@@ -676,7 +658,6 @@ impl Configuration {
                 era_epoch_count: self.raw_conf.era_epoch_count,
                 enable_optimistic_execution,
                 enable_state_expose: self.raw_conf.enable_state_expose,
-                pos_pivot_decision_defer_epoch_count: self.raw_conf.pos_pivot_decision_defer_epoch_count,
                 cip113_pivot_decision_defer_epoch_count: self.raw_conf.cip113_pivot_decision_defer_epoch_count,
                 cip113_transition_height: self.raw_conf.cip113_transition_height,
                 debug_dump_dir_invalid_state_root: if self
@@ -757,6 +738,7 @@ impl Configuration {
             stratum_secret,
             self.raw_conf.pow_problem_window_size,
             self.common_params().transition_heights.cip86,
+            self.raw_conf.pow_node_instance_id,
         )
     }
 
@@ -769,7 +751,6 @@ impl Configuration {
             self.raw_conf.max_block_size_in_bytes,
             self.raw_conf.transaction_epoch_bound,
             self.raw_conf.tx_pool_nonce_bits,
-            self.raw_conf.pos_reference_enable_height,
             machine,
         )
     }
@@ -949,6 +930,8 @@ impl Configuration {
                 .raw_conf
                 .max_unprocessed_block_size_mb
                 * 1_000_000,
+            max_pipeline_queue_depth: self.raw_conf.max_pipeline_queue_depth,
+            block_relay_bandwidth_bytes_per_sec: (self.raw_conf.block_relay_bandwidth_mbps * 1024.0 * 1024.0).round() as u64,
             sync_expire_block_timeout: Duration::from_secs(
                 self.raw_conf.sync_expire_block_timeout_s,
             ),
@@ -960,12 +943,7 @@ impl Configuration {
             min_phase_change_normal_peer_count: self
                 .raw_conf
                 .min_phase_change_normal_peer_count,
-            pos_genesis_pivot_decision: self
-                .raw_conf
-                .pos_genesis_pivot_decision
-                .expect("set to genesis if none"),
             check_status_genesis: self.raw_conf.check_status_genesis,
-            pos_started_as_voter: self.raw_conf.pos_started_as_voter,
         }
     }
 
@@ -1340,29 +1318,7 @@ impl Configuration {
         self.raw_conf.node_type.unwrap_or(NodeType::Full)
     }
 
-    pub fn pos_state_config(&self) -> PosStateConfig {
-        // The current implementation requires the round number to be an even
-        // number.
-        assert_eq!(self.raw_conf.pos_round_per_term % 2, 0);
-        PosStateConfig::new(
-            self.raw_conf.pos_round_per_term,
-            self.raw_conf.pos_term_max_size,
-            self.raw_conf.pos_term_elected_size,
-            self.raw_conf.pos_in_queue_locked_views,
-            self.raw_conf.pos_out_queue_locked_views,
-            self.raw_conf.pos_cip99_transition_view,
-            self.raw_conf.pos_cip99_in_queue_locked_views,
-            self.raw_conf.pos_cip99_out_queue_locked_views,
-            self.raw_conf.nonce_limit_transition_view,
-            20_000, // 2 * 10^7 CFX
-            self.raw_conf.pos_cip136_transition_view,
-            self.raw_conf.pos_cip136_in_queue_locked_views,
-            self.raw_conf.pos_cip136_out_queue_locked_views,
-            self.raw_conf.pos_cip136_round_per_term,
-            self.raw_conf.pos_cip156_transition_view,
-            self.raw_conf.pos_cip156_dispute_locked_views,
-        )
-    }
+
 
     fn set_cips(&self, params: &mut CommonParams) {
         let default_transition_time =
@@ -1394,10 +1350,10 @@ impl Configuration {
         params.transition_heights.cip40 =
             self.raw_conf.tanzanite_transition_height;
         let mut base_block_rewards = BTreeMap::new();
-        base_block_rewards.insert(0, INITIAL_BASE_MINING_REWARD_IN_UCFX.into());
+        base_block_rewards.insert(0, INITIAL_BASE_MINING_REWARD_IN_UAGENTIC.into());
         base_block_rewards.insert(
             params.transition_heights.cip40,
-            MINING_REWARD_TANZANITE_IN_UCFX.into(),
+            MINING_REWARD_FLOOR_IN_UAGENTIC.into(),
         );
         params.base_block_rewards = base_block_rewards;
 
@@ -1515,11 +1471,7 @@ impl Configuration {
             .or(self.raw_conf.base_fee_burn_transition_number)
             .unwrap_or(default_transition_time);
 
-        if params.transition_heights.cip1559
-            < self.raw_conf.pos_reference_enable_height
-        {
-            panic!("1559 can not be activated earlier than pos reference: 1559 (epoch {}), pos (epoch {})", params.transition_heights.cip1559, self.raw_conf.pos_reference_enable_height);
-        }
+
 
         //
         // hardfork (V2.5)

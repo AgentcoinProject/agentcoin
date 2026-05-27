@@ -6,9 +6,6 @@ mod array;
 mod basic;
 mod bytes;
 mod string;
-
-#[cfg(test)]
-mod tests;
 mod utils;
 
 pub use self::utils::{

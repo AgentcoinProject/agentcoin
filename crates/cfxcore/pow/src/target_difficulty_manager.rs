@@ -140,13 +140,14 @@ impl TargetDifficultyManager {
             max_time - min_time,
             &cur_difficulty,
         );
-        // d_{t+1}=0.8*d_t+0.2*d'
+        // d_{t+1}=0.5*d_t+0.5*d'
+        // EMA convergence for 1s block time.
         // where d_t is the difficulty of the current period, and d' is the
         // expected difficulty to reach the ideal block_generation_period.
         let mut target_diff = if epoch < pow_config.cip86_height {
             expected_diff
         } else {
-            cur_difficulty / 5 * 4 + expected_diff / 5
+            cur_difficulty / 2 + expected_diff / 2
         };
 
         let (lower, upper) = pow_config.get_adjustment_bound(cur_difficulty);

@@ -2,10 +2,10 @@ use cfx_parameters::consensus::GENESIS_GAS_LIMIT;
 use cfx_types::{H256, U256};
 
 use cfxcore::pow::{ProofOfWorkProblem, ProofOfWorkSolution};
-use log::debug;
+use log::info;
 
 use primitives::*;
-use std::{ops::Deref, sync::Arc, thread, time::Duration};
+use std::{ops::Deref, sync::Arc, thread, time::{Duration, Instant}};
 
 use crate::BlockGenerator;
 
@@ -33,7 +33,7 @@ impl BlockGeneratorTestApi {
     // This function is used in test only to simulate attacker behavior.
     pub fn generate_fixed_block(
         &self, parent_hash: H256, referee: Vec<H256>, num_txs: usize,
-        difficulty: u64, adaptive: bool, pos_reference: Option<H256>,
+        difficulty: u64, adaptive: bool,
     ) -> Result<H256, String> {
         let block = self.assembler.assemble_new_fixed_block(
             parent_hash,
@@ -42,7 +42,6 @@ impl BlockGeneratorTestApi {
             difficulty,
             adaptive,
             GENESIS_GAS_LIMIT,
-            pos_reference,
         )?;
         Ok(self.generate_block_impl(block))
     }
@@ -125,12 +124,18 @@ impl BlockGeneratorTestApi {
     }
 
     fn generate_block_impl(&self, block_init: Block) -> H256 {
+        let t0 = Instant::now();
         let mut block = block_init;
-        let difficulty = block.block_header.difficulty();
+        // Copy difficulty and other fields to avoid holding borrow across loops
+        let difficulty = *block.block_header.difficulty();
+        let block_height = block.block_header.height();
+        let block_hash = block.block_header.problem_hash();
+        let tx_count = block.transactions.len();
+        let block_size = block.size();
         let problem = ProofOfWorkProblem::new(
-            block.block_header.height(),
-            block.block_header.problem_hash(),
-            *difficulty,
+            block_height,
+            block_hash,
+            difficulty,
         );
         let mut nonce: u64 = rand::random();
         loop {
@@ -145,22 +150,33 @@ impl BlockGeneratorTestApi {
             }
             nonce += 1;
         }
+        let t_pow = Instant::now();
         let hash = block.block_header.compute_hash();
-        debug!(
-            "generate_block with block header:{:?} tx_number:{}, block_size:{}",
-            block.block_header,
-            block.transactions.len(),
-            block.size(),
+        info!(
+            "generate_block block={:?} tx={} size={} difficulty={} pow={:?}",
+            hash,
+            tx_count,
+            block_size,
+            difficulty,
+            t_pow.duration_since(t0),
         );
         self.on_mined_block(block);
+        let t_insert = Instant::now();
+        info!(
+            "generate_block on_mined_block={:?}",
+            t_insert.duration_since(t_pow),
+        );
 
-        debug!("generate_block finished on_mined_block()");
-        // FIXME: We should add a flag to enable/disable this wait
         // Ensure that when `generate**` function returns, the block has been
         // handled by Consensus This order is assumed by some tests, and
         // this function is also only used in tests.
         self.consensus.wait_for_generation(&hash);
-        debug!("generate_block finished wait_for_generation()");
+        let t_wait = Instant::now();
+        info!(
+            "generate_block wait_for_generation={:?} total={:?}",
+            t_wait.duration_since(t_insert),
+            t_wait.duration_since(t0),
+        );
 
         hash
     }

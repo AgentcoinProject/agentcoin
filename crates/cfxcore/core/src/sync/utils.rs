@@ -3,7 +3,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rand_08::{prelude::StdRng, SeedableRng};
+
 use threadpool::ThreadPool;
 
 use cfx_internal_common::ChainIdParamsInner;
@@ -18,11 +18,7 @@ use cfx_types::{
     address_util::AddressUtil, Address, AddressSpaceUtil, AllChainID, H256,
     U256,
 };
-use diem_config::keys::ConfigKey;
-use diem_crypto::Uniform;
-use diem_types::validator_config::{
-    ConsensusPrivateKey, ConsensusVRFPrivateKey,
-};
+
 use primitives::{Block, BlockHeaderBuilder};
 
 use crate::{
@@ -30,11 +26,10 @@ use crate::{
     cache_config::CacheConfig,
     consensus::{
         consensus_inner::consensus_executor::ConsensusExecutionConfiguration,
-        pos_handler::{PosConfiguration, PosVerifier},
         ConsensusConfig, ConsensusInnerConfig,
     },
     db::NUM_COLUMNS,
-    genesis_block::{genesis_block, GenesisPosState},
+    genesis_block::genesis_block,
     pow::{self, PowComputer, ProofOfWorkConfig},
     statistics::Statistics,
     sync::{SyncGraphConfig, SynchronizationGraph},
@@ -155,11 +150,6 @@ pub fn initialize_data_manager(
         machine.clone(),
         false, /* need_to_execute */
         None,
-        &Some(GenesisPosState {
-            initial_nodes: vec![],
-            initial_committee: vec![],
-            initial_seed: Default::default(),
-        }),
     ));
 
     let data_man = Arc::new(BlockDataManager::new(
@@ -187,21 +177,7 @@ pub fn initialize_synchronization_graph_with_data_manager(
     let mut params = CommonParams::default();
     params.transition_heights.cip1559 = u64::MAX;
     let machine = Arc::new(Machine::new_with_builtin(params.clone(), vm));
-    let mut rng = StdRng::from_seed([0u8; 32]);
-    let pos_verifier = Arc::new(PosVerifier::new(
-        None,
-        // These configurations will not be used.
-        PosConfiguration {
-            bls_key: ConfigKey::new(ConsensusPrivateKey::generate(&mut rng)),
-            vrf_key: ConfigKey::new(ConsensusVRFPrivateKey::generate(&mut rng)),
-            diem_conf_path: Default::default(),
-            protocol_conf: Default::default(),
-            pos_initial_nodes_path: "".to_string(),
-            vrf_proposal_threshold: Default::default(),
-            pos_state_config: Default::default(),
-        },
-        u64::MAX,
-    ));
+    // PoS verifier removed
 
     let verification_config = VerificationConfig::new(
         true, /* test_mode */
@@ -209,7 +185,6 @@ pub fn initialize_synchronization_graph_with_data_manager(
         MAX_BLOCK_SIZE_IN_BYTES,
         TRANSACTION_DEFAULT_EPOCH_BOUND,
         TXPOOL_DEFAULT_NONCE_BITS,
-        pos_verifier.enable_height(),
         machine.clone(),
     );
 
@@ -231,6 +206,7 @@ pub fn initialize_synchronization_graph_with_data_manager(
         None,             /* stratum_secret */
         1,                /* pow_problem_window_size */
         0,                /* cip_height */
+        None,             /* node_instance_id */
     );
     let sync_config = SyncGraphConfig {
         future_block_buffer_capacity: 1,
@@ -249,7 +225,7 @@ pub fn initialize_synchronization_graph_with_data_manager(
                 era_epoch_count,
                 enable_optimistic_execution: false,
                 enable_state_expose: false,
-                pos_pivot_decision_defer_epoch_count: 50,
+        
                 cip113_pivot_decision_defer_epoch_count: 50,
                 cip113_transition_height: u64::MAX,
                 debug_dump_dir_invalid_state_root: None,
@@ -281,7 +257,6 @@ pub fn initialize_synchronization_graph_with_data_manager(
         },
         verification_config.clone(),
         NodeType::Archive,
-        pos_verifier.clone(),
         /* pivot_hint */ None,
         params,
     ));
@@ -296,7 +271,6 @@ pub fn initialize_synchronization_graph_with_data_manager(
         sync_config,
         notifications,
         machine,
-        pos_verifier.clone(),
     ));
 
     (sync, consensus)
@@ -313,7 +287,7 @@ pub fn initialize_synchronization_graph(
     Arc<Block>,
 ) {
     let vm = VmFactory::new(1024 * 32);
-    let pow = Arc::new(PowComputer::new(true));
+    let pow = Arc::new(PowComputer::new(true, None));
 
     let (data_man, genesis_block) =
         initialize_data_manager(db_dir, dbtype, pow.clone(), vm.clone());

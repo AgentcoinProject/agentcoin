@@ -14,9 +14,6 @@ pub mod instructions;
 mod interpreter;
 mod vmtype;
 
-#[cfg(test)]
-mod tests;
-
 pub use self::{
     evm::{CostType, FinalizationResult, Finalize},
     factory::Factory,

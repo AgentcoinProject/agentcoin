@@ -22,6 +22,8 @@ pub enum Error {
 
     #[error("Invalid block")]
     InvalidBlock,
+    #[error("Invalid compact block: {0}")]
+    InvalidCompactBlock(String),
     #[error("Invalid GetBlockTxn: {0}")]
     InvalidGetBlockTxn(String),
     #[error("Invalid message format")]

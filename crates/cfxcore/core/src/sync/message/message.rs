@@ -54,6 +54,7 @@ build_msgid! {
     STATUS_V2 = 0x22
     STATUS_V3 = 0x23
     HEARTBEAT = 0x24
+    NEW_COMPACT_BLOCK = 0x25
 
     // This is only used in inflight_keys.
     NET_INFLIGHT_BLOCKS = 0xf0
@@ -75,6 +76,7 @@ build_msg_impl! { NewBlockHashes, msgid::NEW_BLOCK_HASHES, "NewBlockHashes", SYN
 build_msg_with_request_id_impl! { GetBlockHeaders, msgid::GET_BLOCK_HEADERS, "GetBlockHeaders", SYNC_PROTO_V1, SYNC_PROTO_V3 }
 build_msg_impl! { GetBlockHeadersResponse, msgid::GET_BLOCK_HEADERS_RESPONSE, "GetBlockHeadersResponse", SYNC_PROTO_V1, SYNC_PROTO_V3 }
 build_msg_impl! { NewBlock, msgid::NEW_BLOCK, "NewBlock", SYNC_PROTO_V1, SYNC_PROTO_V3 }
+build_msg_impl! { NewCompactBlock, msgid::NEW_COMPACT_BLOCK, "NewCompactBlock", SYNC_PROTO_V3, SYNC_PROTO_V3 }
 build_msg_impl! { GetTerminalBlockHashesResponse, msgid::GET_TERMINAL_BLOCK_HASHES_RESPONSE, "GetTerminalBlockHashesResponse", SYNC_PROTO_V1, SYNC_PROTO_V3 }
 build_msg_with_request_id_impl! { GetTerminalBlockHashes, msgid::GET_TERMINAL_BLOCK_HASHES, "GetTerminalBlockHashes", SYNC_PROTO_V1, SYNC_PROTO_V3 }
 build_msg_with_request_id_impl! { GetBlocks, msgid::GET_BLOCKS, "GetBlocks", SYNC_PROTO_V1, SYNC_PROTO_V3 }
@@ -240,6 +242,7 @@ pub fn handle_rlp_message(
         msgid::STATUS_V3 => handle_message::<StatusV3>(ctx, rlp)?,
         msgid::HEARTBEAT => handle_message::<Heartbeat>(ctx, rlp)?,
         msgid::NEW_BLOCK => handle_message::<NewBlock>(ctx, rlp)?,
+        msgid::NEW_COMPACT_BLOCK => handle_message::<NewCompactBlock>(ctx, rlp)?,
         msgid::NEW_BLOCK_HASHES => {
             handle_message::<NewBlockHashes>(ctx, rlp)?;
         }

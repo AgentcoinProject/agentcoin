@@ -30,14 +30,13 @@ use metrics::{
     register_meter_with_group, register_queue, Meter, MeterTimer, Queue,
 };
 use primitives::{
-    pos::PosBlockId, transaction::SignedTransaction, Block, BlockHeader,
-    EpochNumber,
+    transaction::SignedTransaction, Block, BlockHeader, EpochNumber,
 };
 
 use crate::{
     block_data_manager::{BlockDataManager, BlockStatus},
     channel::Channel,
-    consensus::{pos_handler::PosVerifier, SharedConsensusGraph},
+    consensus::SharedConsensusGraph,
     core_error::{BlockError, CoreError as Error},
     pow::{PowComputer, ProofOfWorkConfig},
     state_exposer::{SyncGraphBlockState, STATE_EXPOSER},
@@ -167,10 +166,7 @@ pub struct SynchronizationGraphInner {
     /// `CatchUpRecoverBlockFromDB`, `CatchUpSyncBlock`, and `Normal`.
     pub not_ready_blocks_frontier: UnreadyBlockFrontier,
 
-    /// This includes the blocks whose parent and referees are all ready, and
-    /// only pos_reference has not been ready (pos_reference not committed
-    /// or its pivot decision is not ready).
-    pub pos_not_ready_blocks_frontier: HashSet<usize>,
+
     pub old_era_blocks_frontier: VecDeque<usize>,
     pub old_era_blocks_frontier_set: HashSet<usize>,
 
@@ -182,7 +178,6 @@ pub struct SynchronizationGraphInner {
     /// `CatchUpFillBlockBodyPhase`.
     pub block_to_fill_set: HashSet<H256>,
     machine: Arc<Machine>,
-    pub pos_verifier: Arc<PosVerifier>,
 }
 
 impl MallocSizeOf for SynchronizationGraphInner {
@@ -205,7 +200,6 @@ impl SynchronizationGraphInner {
         genesis_header: Arc<BlockHeader>, pow_config: ProofOfWorkConfig,
         pow: Arc<PowComputer>, config: SyncGraphConfig,
         data_man: Arc<BlockDataManager>, machine: Arc<Machine>,
-        pos_verifier: Arc<PosVerifier>,
     ) -> Self {
         let mut inner = SynchronizationGraphInner {
             arena: Slab::new(),
@@ -217,13 +211,12 @@ impl SynchronizationGraphInner {
             pow,
             config,
             not_ready_blocks_frontier: UnreadyBlockFrontier::new(),
-            pos_not_ready_blocks_frontier: Default::default(),
+
             old_era_blocks_frontier: Default::default(),
             old_era_blocks_frontier_set: Default::default(),
             block_to_fill_set: Default::default(),
             locked_for_catchup: false,
             machine,
-            pos_verifier,
         };
         let genesis_hash = genesis_header.hash();
         let genesis_block_index = inner.insert(genesis_header);
@@ -567,26 +560,7 @@ impl SynchronizationGraphInner {
             }
         }
 
-        if !self.is_pos_reference_graph_ready(
-            index,
-            genesis_seq_num,
-            minimal_status,
-        ) {
-            debug!(
-                "Block {:?} not ready for its pos_reference: {:?}",
-                self.arena[index].block_header.hash(),
-                self.pos_verifier.get_pivot_decision(
-                    self.arena[index]
-                        .block_header
-                        .pos_reference()
-                        .as_ref()
-                        .unwrap()
-                )
-            );
-            // All its future will remain not ready.
-            self.pos_not_ready_blocks_frontier.insert(index);
-            return false;
-        }
+
 
         // parent and referees are all header graph ready.
         true
@@ -601,49 +575,18 @@ impl SynchronizationGraphInner {
             && self.arena[index].block_ready
     }
 
-    fn is_pos_reference_graph_ready(
-        &self, index: usize, genesis_seq_num: u64, minimal_status: u8,
-    ) -> bool {
-        // Check if the pos reference is committed.
-        match self.arena[index].block_header.pos_reference() {
-            // TODO(lpl): Should we check if the pos reference will never be
-            // committed?
-            Some(pos_reference) => {
-                match self.pos_verifier.get_pivot_decision(pos_reference) {
-                    // The pos reference has not been committed.
-                    None => false,
-                    Some(pivot_decision) => {
-                        // Check if this pivot_decision is graph_ready.
-                        match self.hash_to_arena_indices.get(&pivot_decision) {
-                            None => self.is_graph_ready_in_db(
-                                &pivot_decision,
-                                genesis_seq_num,
-                            ),
-                            Some(index) => {
-                                self.arena[*index].graph_status
-                                    >= minimal_status
-                            }
-                        }
-                    }
-                }
-            }
-            None => true,
-        }
-    }
 
-    // Get parent (height, timestamp, gas_limit, difficulty,
-    // parent_and_referee_pos_references) This function assumes that the
+
+    // Get parent (height, timestamp, gas_limit, difficulty) This function assumes that the
     // parent and referee information MUST exist in memory or in disk.
     fn get_parent_and_referee_info(
         &self, index: usize,
-    ) -> (u64, u64, U256, U256, Vec<Option<PosBlockId>>) {
+    ) -> (u64, u64, U256, U256) {
         let parent_height;
         let parent_timestamp;
         let parent_gas_limit;
         let parent_difficulty;
-        // Since eventually all blocks should have pos_references, we do not
-        // try to avoid loading them here before PoS is enabled.
-        let mut pos_references = Vec::new();
+
         let parent = self.arena[index].parent;
 
         // Get info for parent.
@@ -652,8 +595,7 @@ impl SynchronizationGraphInner {
             parent_timestamp = self.arena[parent].block_header.timestamp();
             parent_gas_limit = *self.arena[parent].block_header.gas_limit();
             parent_difficulty = *self.arena[parent].block_header.difficulty();
-            pos_references
-                .push(self.arena[parent].block_header.pos_reference().clone())
+
         } else {
             let parent_hash = self.arena[index].block_header.parent_hash();
             let parent_header = self
@@ -665,36 +607,16 @@ impl SynchronizationGraphInner {
             parent_timestamp = parent_header.timestamp();
             parent_gas_limit = *parent_header.gas_limit();
             parent_difficulty = *parent_header.difficulty();
-            pos_references.push(parent_header.pos_reference().clone());
+
         }
 
-        // Get pos references for referees.
-        let mut referee_hash_in_mem = HashSet::new();
-        for referee in self.arena[index].referees.iter() {
-            pos_references.push(
-                self.arena[*referee].block_header.pos_reference().clone(),
-            );
-            referee_hash_in_mem
-                .insert(self.arena[*referee].block_header.hash());
-        }
 
-        for referee_hash in self.arena[index].block_header.referee_hashes() {
-            if !referee_hash_in_mem.contains(referee_hash) {
-                let referee_header = self
-                    .data_man
-                    .block_header_by_hash(referee_hash)
-                    .unwrap()
-                    .clone();
-                pos_references.push(referee_header.pos_reference().clone());
-            }
-        }
 
         (
             parent_height,
             parent_timestamp,
             parent_gas_limit,
             parent_difficulty,
-            pos_references,
         )
     }
 
@@ -707,9 +629,7 @@ impl SynchronizationGraphInner {
             parent_timestamp,
             parent_gas_limit,
             parent_difficulty,
-            predecessor_pos_references,
         ) = self.get_parent_and_referee_info(index);
-
         // Verify the height and epoch numbers are correct
         if parent_height + 1 != epoch {
             warn!("Invalid height. mine {}, parent {}", epoch, parent_height);
@@ -839,22 +759,7 @@ impl SynchronizationGraphInner {
             }
         }
 
-        if let Some(pos_reference) =
-            self.arena[index].block_header.pos_reference()
-        {
-            let mut pred_pos_ref_list = Vec::new();
-            for maybe_pos_ref in predecessor_pos_references {
-                if let Some(pos_ref) = maybe_pos_ref {
-                    pred_pos_ref_list.push(pos_ref);
-                }
-            }
-            if !self
-                .pos_verifier
-                .verify_against_predecessors(pos_reference, &pred_pos_ref_list)
-            {
-                bail!(BlockError::InvalidPosReference);
-            }
-        }
+
 
         Ok(())
     }
@@ -888,7 +793,7 @@ impl SynchronizationGraphInner {
         for index in to_remove_set {
             let hash = self.arena[*index].block_header.hash();
             self.not_ready_blocks_frontier.remove(index);
-            self.pos_not_ready_blocks_frontier.remove(index);
+
             self.old_era_blocks_frontier_set.remove(index);
             // This include invalid blocks and blocks not received after a long
             // time.
@@ -1060,7 +965,7 @@ impl SynchronizationGraph {
         statistics: SharedStatistics, verification_config: VerificationConfig,
         pow_config: ProofOfWorkConfig, pow: Arc<PowComputer>,
         sync_config: SyncGraphConfig, notifications: Arc<Notifications>,
-        machine: Arc<Machine>, pos_verifier: Arc<PosVerifier>,
+        machine: Arc<Machine>,
     ) -> Self {
         let genesis_hash = data_man.get_cur_consensus_era_genesis_hash();
         let genesis_block_header = data_man
@@ -1079,7 +984,6 @@ impl SynchronizationGraph {
                 sync_config,
                 data_man.clone(),
                 machine.clone(),
-                pos_verifier.clone(),
             ),
         ));
         let worker_subscription_id = consensus_receiver.id;
@@ -1103,8 +1007,6 @@ impl SynchronizationGraph {
                 let mut priority_queue: BinaryHeap<(u64, H256)> = BinaryHeap::new();
                 let mut reverse_map : HashMap<H256, Vec<H256>> = HashMap::new();
                 let mut counter_map = HashMap::new();
-                let mut pos_started = false;
-
                 'outer: loop {
                     // Only block when we have processed all received blocks.
                     let mut blocking = priority_queue.is_empty();
@@ -1127,15 +1029,6 @@ impl SynchronizationGraph {
                                 debug!("Worker thread receive: block = {}", hash);
                                 let header = worker_data_man.block_header_by_hash(&hash).expect("Header must exist before sending to the consensus worker!");
 
-                                // start pos with an era advance.
-                                if !pos_started && pos_verifier.is_enabled_at_height(header.height() + worker_consensus.config().inner_conf.era_epoch_count) {
-                                    if let Err(e) = pos_verifier.initialize(worker_consensus.clone()) {
-                                        info!("PoS cannot be started at the expected height: e={}", e);
-                                    } else {
-                                        pos_started = true;
-                                    }
-                                }
-
                                 let mut cnt: usize = 0;
                                 let parent_hash = header.parent_hash();
                                 if let Some(v) = reverse_map.get_mut(parent_hash) {
@@ -1144,12 +1037,6 @@ impl SynchronizationGraph {
                                 }
                                 for referee in header.referee_hashes() {
                                     if let Some(v) = reverse_map.get_mut(referee) {
-                                        v.push(hash.clone());
-                                        cnt += 1;
-                                    }
-                                }
-                                if let Some(pivot_decision) = header.pos_reference().as_ref().and_then(|pos_reference| pos_verifier.get_pivot_decision(pos_reference)) {
-                                    if let Some(v) = reverse_map.get_mut(&pivot_decision) {
                                         v.push(hash.clone());
                                         cnt += 1;
                                     }
@@ -1490,9 +1377,6 @@ impl SynchronizationGraph {
 
                     // maintain not_ready_blocks_frontier
                     inner.not_ready_blocks_frontier.remove(&index);
-                    // The children will be automatically added in
-                    // `new_to_be_header_graph_ready` if they should be added.
-                    inner.pos_not_ready_blocks_frontier.remove(&index);
                     for child in &inner.arena[index].children {
                         inner.not_ready_blocks_frontier.insert(*child);
                     }
@@ -1634,8 +1518,7 @@ impl SynchronizationGraph {
             // parent block is `BLOCK_GRAPH_READY`.
             //   3. We are in `Catch Up Headers Phase` and the graph status of
             // parent block is `BLOCK_HEADER_GRAPH_READY`.
-            //   4. The block is not graph ready because of not-ready
-            // pos_reference, and parent is not in the frontier.
+            //   4. The block is not graph ready and parent is not in the frontier.
             if inner.arena[me].parent == NULL
                 || inner.arena[inner.arena[me].parent].graph_status
                     == BLOCK_GRAPH_READY
@@ -1699,9 +1582,6 @@ impl SynchronizationGraph {
 
         // maintain not_ready_blocks_frontier
         inner.not_ready_blocks_frontier.remove(&index);
-        // The children will be automatically added in
-        // `new_to_be_block_graph_ready` if they should be added.
-        inner.pos_not_ready_blocks_frontier.remove(&index);
         for child in &inner.arena[index].children {
             inner.not_ready_blocks_frontier.insert(*child);
         }
@@ -2061,65 +1941,14 @@ impl SynchronizationGraph {
                     return false;
                 }
             }
-        }
-        self.consensus.construct_pivot_state();
+        }        self.consensus.construct_pivot_state();
         self.inner.write().locked_for_catchup = false;
         true
     }
 
-    /// TODO(lpl): Only triggered when pos commits new blocks?
-    /// Check if not_ready_frontier blocks become ready now.
-    /// Blocks that are not ready because of missing pos references only become
-    /// ready here.
-    pub fn check_not_ready_frontier(&self, header_only: bool) {
-        debug!("check_not_ready_frontier starts");
-        let mut inner = self.inner.write();
-        if inner.locked_for_catchup {
-            // Do not change sync graph or consensus graph during
-            // `CatchUpFillBlockBodyPhase`.
-            return;
-        }
-        if header_only {
-            for b in inner.pos_not_ready_blocks_frontier.clone() {
-                debug!(
-                    "check_not_ready_frontier: check {:?}",
-                    inner.arena[b].block_header.hash()
-                );
-                if inner.new_to_be_header_graph_ready(b) {
-                    self.propagate_header_graph_status(
-                        &mut *inner,
-                        vec![b],
-                        true, /* need_to_verify */
-                        b,
-                        true, /* insert_to_consensus */
-                        true, /* persistent */
-                    );
-                }
-            }
-        } else {
-            for b in inner.pos_not_ready_blocks_frontier.clone() {
-                debug!(
-                    "check_not_ready_frontier: check {:?}",
-                    inner.arena[b].block_header.hash()
-                );
-                if inner.new_to_be_header_graph_ready(b) {
-                    self.propagate_header_graph_status(
-                        &mut *inner,
-                        vec![b],
-                        true, /* need_to_verify */
-                        b,
-                        false, /* insert_to_consensus */
-                        true,  /* persistent */
-                    );
-                }
-                // This will not introduce new invalid blocks, so we do not need
-                // to process the return value.
-                if inner.new_to_be_block_graph_ready(b) {
-                    debug!("new graph ready found");
-                    self.propagate_graph_status(&mut *inner, vec![b]);
-                }
-            }
-        }
+    /// Stub: PoS was removed. Originally checked if the frontier has unready blocks.
+    pub fn check_not_ready_frontier(&self, _has_events: bool) {
+        // PoS removed - no-op stub
     }
 }
 

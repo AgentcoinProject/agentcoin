@@ -13,9 +13,7 @@ pub use self::{
         InternalContractTrait, InternalRefContext, SolidityEventTrait,
     },
     contracts::{
-        cross_space::{
-            events as cross_space_events, is_call_create_sig, is_withdraw_sig,
-        },
+        cross_space::{events, is_call_create_sig, is_withdraw_sig},
         initialize_internal_contract_accounts,
     },
     impls::{
@@ -27,9 +25,15 @@ pub use self::{
             settle_current_votes, storage_point_prop, AllParamsVoteCount,
             ParamVoteCount,
         },
-        pos::{
-            decode_register_info, entries as pos_internal_entries,
-            make_staking_events, IndexStatus,
-        },
     },
 };
+
+// Re-export make_staking_events from pos module (or provide stub)
+use pow_types::StakingEvent;
+use primitives::LogEntry;
+
+/// Convert logs to staking events.
+/// Returns empty vec since PoS staking is disabled.
+pub fn make_staking_events(_logs: &[LogEntry]) -> Vec<StakingEvent> {
+    Vec::new()
+}

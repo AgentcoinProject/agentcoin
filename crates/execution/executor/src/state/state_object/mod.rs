@@ -18,9 +18,6 @@ mod cache_layer;
 /// implements checkpoint maintenance logic.
 mod checkpoints;
 
-/// Implements functions for the storage collateral of `State`.
-mod collateral;
-
 /// Implements functions for committing `State` changes to db.
 mod commit;
 
@@ -29,37 +26,27 @@ mod global_statistics;
 
 mod warm;
 
-/// Implements functions for the PoS rewarding of `State`.
-mod pos;
-
 mod save;
-
-/// Implements functions for the sponsorship mechanism of `State`.
-mod sponsor;
-
-/// Implements functions for the staking mechanism of `State`.
-mod staking;
 
 /// Implements access functions for the account storage entries of `State`.
 mod storage_entry;
+
+mod collateral;
+
+pub mod sponsor;
+
+mod staking;
 
 mod reward;
 
 mod state_override;
 
-#[cfg(test)]
-mod tests;
-
 pub use self::{
     collateral::{initialize_cip107, settle_collateral_for_all},
     commit::StateCommitResult,
-    pos::{distribute_pos_interest, update_pos_status},
     reward::initialize_cip137,
-    sponsor::COMMISSION_PRIVILEGE_SPECIAL_KEY,
     staking::initialize_or_update_dao_voted_params,
 };
-#[cfg(test)]
-pub use tests::{get_state_by_epoch_id, get_state_for_genesis_write};
 
 use self::checkpoints::CheckpointLayer;
 use super::{

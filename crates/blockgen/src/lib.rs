@@ -14,9 +14,8 @@ use crate::{
 
 use cfx_types::Address;
 use cfxcore::{
-    consensus::pos_handler::PosVerifier, pow::*, ConsensusGraph,
-    SharedSynchronizationGraph, SharedSynchronizationService,
-    SharedTransactionPool, Stopable,
+    pow::*, ConsensusGraph, SharedSynchronizationGraph,
+    SharedSynchronizationService, SharedTransactionPool, Stopable,
 };
 use parking_lot::RwLock;
 use primitives::Block;
@@ -46,7 +45,7 @@ impl BlockGenerator {
         sync: SharedSynchronizationService,
         maybe_txgen: Option<SharedTransactionGenerator>,
         pow_config: ProofOfWorkConfig, pow: Arc<PowComputer>,
-        mining_author: Address, pos_verifier: Arc<PosVerifier>,
+        mining_author: Address,
     ) -> Self {
         let consensus = graph.consensus.clone();
         let assembler = BlockAssembler::new(
@@ -54,7 +53,6 @@ impl BlockGenerator {
             txpool,
             maybe_txgen,
             mining_author,
-            pos_verifier,
         );
         BlockGenerator {
             pow_config,

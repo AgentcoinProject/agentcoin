@@ -1,5 +1,5 @@
 use cfx_executor::internal_contract::{
-    cross_space_events::*, SolidityEventTrait,
+    events::*, SolidityEventTrait,
 };
 use cfx_parameters::internal_contract_addresses::CROSS_SPACE_CONTRACT_ADDRESS;
 use cfx_types::{Address, Bloom, Space, H256, U256};

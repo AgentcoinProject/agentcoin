@@ -58,7 +58,6 @@ impl FullClient {
             consensus,
             sync,
             blockgen,
-            pos_handler,
             tokio_runtime,
             eth_rpc_server_handle,
             cfx_rpc_server_handle,
@@ -68,7 +67,6 @@ impl FullClient {
         Ok(Box::new(ClientComponents {
             data_manager_weak_ptr: Arc::downgrade(&data_man),
             blockgen: Some(blockgen),
-            pos_handler: Some(pos_handler),
             other_components: FullClientExtraComponents {
                 consensus,
                 sync,

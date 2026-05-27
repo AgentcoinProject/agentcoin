@@ -12,9 +12,6 @@ mod interpreter_info;
 mod return_data;
 mod spec;
 
-#[cfg(any(test, feature = "testonly_code"))]
-pub mod tests;
-
 pub use self::{
     action_params::{ActionParams, ActionValue, ParamsType},
     call_create_type::{CallType, CreateType},

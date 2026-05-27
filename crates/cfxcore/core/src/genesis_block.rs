@@ -10,31 +10,26 @@ use std::{
 };
 
 use rustc_hex::FromHex;
-use serde::{Deserialize, Serialize};
 use toml::Value;
 
 use crate::keylib::KeyPair;
 use cfx_executor::internal_contract::initialize_internal_contract_accounts;
 use cfx_internal_common::debug::ComputeEpochDebugRecord;
 use cfx_parameters::{
-    consensus::{GENESIS_GAS_LIMIT, ONE_CFX_IN_DRIP},
+    consensus::{GENESIS_GAS_LIMIT, ONE_AGENTIC_IN_DRIP},
     consensus_internal::{
-        GENESIS_TOKEN_COUNT_IN_CFX, TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_CFX,
+        GENESIS_TOKEN_COUNT_IN_AGENTIC,
+        TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_AGENTIC,
     },
     genesis::*,
-    staking::POS_VOTE_PRICE,
 };
 use cfx_statedb::StateDb;
 use cfx_storage::{StorageManager, StorageManagerTrait};
 use cfx_types::{
     address_util::AddressUtil, cal_contract_address_with_space, Address,
-    AddressSpaceUtil, AddressWithSpace, CreateContractAddressType, Space, H256,
+    AddressSpaceUtil, AddressWithSpace, CreateContractAddressType, Space,
     U256,
 };
-use diem_crypto::{
-    bls::BLSPrivateKey, ec_vrf::EcVrfPublicKey, PrivateKey, ValidCryptoMaterial,
-};
-use diem_types::validator_config::{ConsensusPublicKey, ConsensusVRFPublicKey};
 use primitives::{
     Action, Block, BlockHeaderBuilder, BlockReceipts, SignedTransaction,
 };
@@ -47,7 +42,6 @@ use cfx_executor::{
     state::State,
 };
 use cfx_vm_types::Env;
-use diem_types::account_address::AccountAddress;
 use primitives::transaction::native_transaction::NativeTransaction;
 
 pub fn default(dev_or_test_mode: bool) -> HashMap<AddressWithSpace, U256> {
@@ -81,11 +75,14 @@ pub fn load_secrets_file(
     let buffered = BufReader::new(file);
 
     let mut accounts: HashMap<AddressWithSpace, U256> = HashMap::new();
+    // Each genesis account gets 10 million agentic (10^25 drip).
+    // This ensures txgen accounts never run out during stress tests.
+    // At 50K gas/tx, each account can sustain 2×10^20 transactions.
     let balance =
-        U256::from_dec_str("10000000000000000000000").map_err(|e| {
+        U256::from_dec_str("10000000000000000000000000").map_err(|e| {
             format!(
                 "failed to parse balance: value = {}, error = {:?}",
-                "10000000000000000000000", e
+                "10000000000000000000000000", e
             )
         })?;
     for line in buffered.lines() {
@@ -121,7 +118,6 @@ pub fn genesis_block(
     genesis_accounts: HashMap<AddressWithSpace, U256>,
     test_net_version: Address, initial_difficulty: U256, machine: Arc<Machine>,
     need_to_execute: bool, genesis_chain_id: Option<u32>,
-    initial_nodes: &Option<GenesisPosState>,
 ) -> Block {
     let mut state =
         State::new(StateDb::new(storage_manager.get_state_for_genesis_write()))
@@ -146,16 +142,16 @@ pub fn genesis_block(
     let genesis_account_address = GENESIS_ACCOUNT_ADDRESS.with_native_space();
 
     let genesis_token_count =
-        U256::from(GENESIS_TOKEN_COUNT_IN_CFX) * U256::from(ONE_CFX_IN_DRIP);
+        U256::from(GENESIS_TOKEN_COUNT_IN_AGENTIC) * U256::from(ONE_AGENTIC_IN_DRIP);
     state.add_total_issued(genesis_token_count);
     let two_year_unlock_token_count =
-        U256::from(TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_CFX)
-            * U256::from(ONE_CFX_IN_DRIP);
+        U256::from(TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_AGENTIC)
+            * U256::from(ONE_AGENTIC_IN_DRIP);
     let four_year_unlock_token_count =
         genesis_token_count - two_year_unlock_token_count;
 
     let genesis_account_init_balance =
-        U256::from(ONE_CFX_IN_DRIP) * 100 + genesis_token_count;
+        U256::from(ONE_AGENTIC_IN_DRIP) * 100 + genesis_token_count;
     state
         .add_balance(&genesis_account_address, &genesis_account_init_balance)
         .unwrap();
@@ -296,76 +292,31 @@ pub fn genesis_block(
     ];
 
     if need_to_execute {
+        // Only deploy CREATE2FACTORY. Token manager and fund pool contracts
+        // are skipped since AgentCoin has zero premine (all tokens from mining).
         const CREATE2FACTORY_TX_INDEX: usize = 1;
-        /*
-        const TWO_YEAR_UNLOCK_TX_INDEX: usize = 2;
-        const FOUR_YEAR_UNLOCK_TX_INDEX: usize = 3;
-        const INVESTOR_FUND_TX_INDEX: usize = 4;
-        const TEAM_FUND_TX_INDEX: usize = 5;
-        const ECO_FUND_TX_INDEX: usize = 6;
-        const COMMUNITY_FUND_TX_INDEX: usize = 7;
-        */
-        let contract_name_list = vec![
-            "CREATE2FACTORY",
-            "TWO_YEAR_UNLOCK",
-            "FOUR_YEAR_UNLOCK",
-            "INVESTOR_FUND",
-            "TEAM_FUND",
-            "ECO_FUND",
-            "COMMUNITY_FUND",
-        ];
 
-        for i in CREATE2FACTORY_TX_INDEX..=contract_name_list.len() {
-            execute_genesis_transaction(
-                genesis_transactions[i].as_ref(),
-                &mut state,
-                machine.clone(),
-            );
+        execute_genesis_transaction(
+            genesis_transactions[CREATE2FACTORY_TX_INDEX].as_ref(),
+            &mut state,
+            machine.clone(),
+        );
 
-            let (contract_address, _) = cal_contract_address_with_space(
-                CreateContractAddressType::FromSenderNonceAndCodeHash,
-                &genesis_account_address,
-                &(i - 1).into(),
-                genesis_transactions[i].as_ref().data(),
-            );
+        let (contract_address, _) = cal_contract_address_with_space(
+            CreateContractAddressType::FromSenderNonceAndCodeHash,
+            &genesis_account_address,
+            &(CREATE2FACTORY_TX_INDEX - 1).into(),
+            genesis_transactions[CREATE2FACTORY_TX_INDEX].as_ref().data(),
+        );
 
-            state
-                .set_admin(&contract_address.address, &Address::zero())
-                .expect("");
-            info!(
-                "Genesis {:?} addresses: {:?}",
-                contract_name_list[i - 1],
-                contract_address
-            );
-            state.commit_cache(false);
-        }
-    }
-
-    if let Some(initial_nodes) = initial_nodes {
-        for node in &initial_nodes.initial_nodes {
-            let stake_balance = U256::from(node.voting_power) * *POS_VOTE_PRICE;
-            // TODO(lpl): Pass in signed tx so they can be retired.
-            state
-                .add_balance(
-                    &node.address.with_native_space(),
-                    &(stake_balance
-                        + U256::from(ONE_CFX_IN_DRIP) * U256::from(20)),
-                )
-                .unwrap();
-            state
-                .deposit(&node.address, &stake_balance, 0, false)
-                .unwrap();
-            state.commit_cache(false);
-            let signed_tx = node
-                .register_tx
-                .clone()
-                .fake_sign(node.address.with_native_space());
-            execute_genesis_transaction(
-                &signed_tx,
-                &mut state,
-                machine.clone(),
-            );
-        }
+        state
+            .set_admin(&contract_address.address, &Address::zero())
+            .expect("");
+        info!(
+            "Genesis CREATE2FACTORY address: {:?}",
+            contract_address
+        );
+        state.commit_cache(false);
     }
 
     state
@@ -416,67 +367,6 @@ pub fn genesis_block(
         serde_json::to_string(&debug_record).unwrap()
     );
     genesis
-}
-
-pub fn register_transaction(
-    bls_priv_key: BLSPrivateKey, vrf_pub_key: EcVrfPublicKey, power: u64,
-    genesis_chain_id: u32, legacy: bool,
-) -> NativeTransaction {
-    /// TODO: test this function with new internal contracts.
-    use bls_signatures::{
-        sigma_protocol, PrivateKey as BlsPrivKey, PublicKey as BlsPubKey,
-        Serialize,
-    };
-    use cfx_parameters::internal_contract_addresses::POS_REGISTER_CONTRACT_ADDRESS;
-    use rand_08::rngs::OsRng;
-    use solidity_abi::ABIEncodable;
-    use tiny_keccak::{Hasher, Keccak};
-
-    let bls_pub_key = bls_priv_key.public_key();
-    let (commit, answer) =
-        sigma_protocol::prove(bls_priv_key.raw_key(), &mut OsRng, legacy);
-
-    let mut encoded_commit = Vec::<u8>::new();
-    BlsPubKey::from(commit)
-        .write_bytes(&mut encoded_commit)
-        .expect("write to Vec<u8> never fails");
-
-    let mut encoded_answer = Vec::<u8>::new();
-    BlsPrivKey::from(answer)
-        .write_bytes(&mut encoded_answer)
-        .expect("write to Vec<u8> never fails");
-
-    let encoded_bls_pub_key = bls_pub_key.to_bytes();
-
-    let encoded_vrf_pub_key = vrf_pub_key.to_bytes();
-
-    let mut hasher = Keccak::v256();
-    hasher.update(encoded_bls_pub_key.as_slice());
-    hasher.update(encoded_vrf_pub_key.as_slice());
-    let mut computed_identifier = H256::default();
-    hasher.finalize(computed_identifier.as_bytes_mut());
-
-    let params = (
-        computed_identifier,
-        power,
-        encoded_bls_pub_key,
-        encoded_vrf_pub_key,
-        [encoded_commit, encoded_answer],
-    );
-
-    let mut call_data: Vec<u8> = "e335b451".from_hex().unwrap();
-    call_data.extend_from_slice(&params.abi_encode());
-
-    let mut tx = NativeTransaction::default();
-    tx.nonce = 0.into();
-    tx.data = call_data;
-    tx.value = U256::zero();
-    tx.action = Action::Call(POS_REGISTER_CONTRACT_ADDRESS);
-    tx.chain_id = genesis_chain_id;
-    tx.gas = 200000.into();
-    tx.gas_price = 1.into();
-    tx.storage_limit = 16000;
-    tx
 }
 
 fn execute_genesis_transaction(
@@ -553,18 +443,3 @@ pub fn load_file(
     Ok(accounts)
 }
 
-#[derive(Serialize, Deserialize, Clone)]
-pub struct GenesisPosNodeInfo {
-    pub address: Address,
-    pub bls_key: ConsensusPublicKey,
-    pub vrf_key: ConsensusVRFPublicKey,
-    pub voting_power: u64,
-    pub register_tx: NativeTransaction,
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct GenesisPosState {
-    pub initial_nodes: Vec<GenesisPosNodeInfo>,
-    pub initial_committee: Vec<(AccountAddress, u64)>,
-    pub initial_seed: H256,
-}

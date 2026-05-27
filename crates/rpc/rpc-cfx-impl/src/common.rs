@@ -19,11 +19,11 @@ use cfx_parameters::{
 };
 use cfx_rpc_cfx_types::{
     address::check_rpc_address_network,
-    pos::{Block as RpcPosBlock, Decision, PoSEpochReward},
     AccountPendingInfo, AccountPendingTransactions, Block as RpcBlock,
-    BlockHashOrEpochNumber, Bytes, CfxFeeHistory, EpochNumber, RpcAddress,
-    Status as RpcStatus, Transaction as RpcTransaction,
-    TxPoolPendingNonceRange, TxPoolStatus, TxWithPoolInfo,
+    BlockHashOrEpochNumber, Bytes, CfxFeeHistory, EpochNumber,
+    PoSEconomics, RpcAddress, Status as RpcStatus,
+    Transaction as RpcTransaction, TxPoolPendingNonceRange, TxPoolStatus,
+    TxWithPoolInfo,
 };
 use cfx_rpc_eth_types::FeeHistory;
 use cfx_rpc_primitives::U64 as HexU64;
@@ -36,19 +36,11 @@ use cfx_types::{
 };
 use cfxcore::{
     block_data_manager::BlockDataManager,
-    consensus::pos_handler::PosVerifier,
     errors::{Error as CoreError, Result as CoreResult},
-    genesis_block::register_transaction,
     ConsensusGraph, PeerInfo, SharedConsensusGraph, SharedTransactionPool,
 };
 use cfxcore_accounts::AccountProvider;
 use cfxkey::Password;
-use diem_crypto::hash::HashValue;
-use diem_types::{
-    account_address::{from_consensus_public_key, AccountAddress},
-    block_info::PivotBlockDecision,
-    transaction::TransactionPayload,
-};
 use jsonrpsee::{core::RpcResult, types::ErrorObjectOwned};
 use log::{debug, info, warn};
 
@@ -58,13 +50,10 @@ use network::{
     NetworkService, SessionDetails, UpdateNodeOperation,
 };
 use parking_lot::{Condvar, Mutex};
-use primitives::{Action, Block, SignedTransaction, Transaction};
-use storage_interface::DBReaderForPoW;
-
+use primitives::{Action, SignedTransaction, Transaction};
 use crate::{
-    eth_data_hash, hash_value_to_h256,
+    eth_data_hash,
     helpers::{build_block, MAX_FEE_HISTORY_CACHE_BLOCK_COUNT},
-    pos_handler::convert_to_pos_epoch_reward,
 };
 
 fn into_rpc_err<E>(e: E) -> ErrorObjectOwned
@@ -101,14 +90,13 @@ pub struct CommonRpcImpl {
     pub network: Arc<NetworkService>,
     pub tx_pool: SharedTransactionPool,
     pub accounts: Arc<AccountProvider>,
-    pub pos_handler: Arc<PosVerifier>,
 }
 
 impl CommonRpcImpl {
     pub fn new(
         exit: Arc<(Mutex<bool>, Condvar)>, consensus: SharedConsensusGraph,
         network: Arc<NetworkService>, tx_pool: SharedTransactionPool,
-        accounts: Arc<AccountProvider>, pos_verifier: Arc<PosVerifier>,
+        accounts: Arc<AccountProvider>,
     ) -> Self {
         let data_man = consensus.data_manager().clone();
 
@@ -119,7 +107,6 @@ impl CommonRpcImpl {
             network,
             tx_pool,
             accounts,
-            pos_handler: pos_verifier,
         }
     }
 
@@ -199,22 +186,6 @@ impl CommonRpcImpl {
                 Some(Space::Native),
             )?)),
         }
-    }
-
-    fn primitive_block_by_epoch_number(
-        &self, epoch_num: EpochNumber,
-    ) -> Option<Arc<Block>> {
-        let consensus_graph = self.consensus_graph();
-        let inner = &*consensus_graph.inner.read();
-        let epoch_height = consensus_graph
-            .get_height_from_epoch_number(epoch_num.into())
-            .ok()?;
-
-        let pivot_hash =
-            inner.get_pivot_hash_from_epoch_number(epoch_height).ok()?;
-
-        self.data_man
-            .block_by_hash(&pivot_hash, false /* update_cache */)
     }
 
     pub fn confirmation_risk_by_hash(
@@ -1165,221 +1136,9 @@ impl CommonRpcImpl {
         Ok(())
     }
 
-    pub fn pos_register(
-        &self, voting_power: U64, version: Option<u8>,
-    ) -> RpcResult<(Bytes, AccountAddress)> {
-        let legacy = version.map_or(false, |x| x == 0);
-        let tx = register_transaction(
-            self.pos_handler.config().bls_key.private_key(),
-            self.pos_handler.config().vrf_key.public_key(),
-            voting_power.as_u64(),
-            0,
-            legacy,
-        );
-        let identifier = from_consensus_public_key(
-            &self.pos_handler.config().bls_key.public_key(),
-            &self.pos_handler.config().vrf_key.public_key(),
-        );
-        Ok((tx.data.into(), identifier))
-    }
-
-    pub fn pos_update_voting_power(
-        &self, _pos_account: AccountAddress, _increased_voting_power: U64,
-    ) -> RpcResult<()> {
-        unimplemented!()
-    }
-
-    pub fn pos_stop_election(&self) -> RpcResult<Option<u64>> {
-        self.pos_handler.stop_election().map_err(|e| {
-            warn!("stop_election: err={:?}", e);
-            internal_error()
-        })
-    }
-
-    pub fn pos_start_voting(&self, initialize: bool) -> RpcResult<()> {
-        info!("RPC Request: pos_start_voting, initialize={}", initialize);
-        self.pos_handler.start_voting(initialize).map_err(|e| {
-            warn!("start_voting: err={:?}", e);
-            internal_error_with_data(e.to_string())
-        })
-    }
-
-    pub fn pos_stop_voting(&self) -> RpcResult<()> {
-        info!("RPC Request: pos_stop_voting");
-        self.pos_handler.stop_voting().map_err(|e| {
-            warn!("stop_voting: err={:?}", e);
-            internal_error_with_data(e.to_string())
-        })
-    }
-
-    pub fn pos_voting_status(&self) -> RpcResult<bool> {
-        self.pos_handler.voting_status().map_err(|e| {
-            warn!("voting_status: err={:?}", e);
-            internal_error_with_data(e.to_string())
-        })
-    }
-
-    pub fn pos_start(&self) -> RpcResult<()> {
-        self.pos_handler
-            .initialize(self.consensus.clone())
-            .map_err(internal_error_with_data)
-    }
-
-    pub fn pos_force_vote_proposal(&self, block_id: H256) -> RpcResult<()> {
-        if !self.network.is_test_mode() {
-            return Err(internal_error());
-        }
-        self.pos_handler.force_vote_proposal(block_id).map_err(|e| {
-            warn!("force_vote_proposal: err={:?}", e);
-            internal_error()
-        })
-    }
-
-    pub fn pos_force_propose(
-        &self, round: U64, parent_block_id: H256,
-        payload: Vec<TransactionPayload>,
-    ) -> RpcResult<()> {
-        if !self.network.is_test_mode() {
-            return Err(internal_error());
-        }
-        self.pos_handler
-            .force_propose(round, parent_block_id, payload)
-            .map_err(|e| {
-                warn!("pos_force_propose: err={:?}", e);
-                internal_error()
-            })
-    }
-
-    pub fn pos_trigger_timeout(&self, timeout_type: String) -> RpcResult<()> {
-        if !self.network.is_test_mode() {
-            return Err(internal_error());
-        }
-        self.pos_handler.trigger_timeout(timeout_type).map_err(|e| {
-            warn!("pos_trigger_timeout: err={:?}", e);
-            internal_error()
-        })
-    }
-
-    pub fn pos_force_sign_pivot_decision(
-        &self, block_hash: H256, height: U64,
-    ) -> RpcResult<()> {
-        if !self.network.is_test_mode() {
-            return Err(internal_error());
-        }
-        self.pos_handler
-            .force_sign_pivot_decision(PivotBlockDecision {
-                block_hash,
-                height: height.as_u64(),
-            })
-            .map_err(|e| {
-                warn!("pos_force_sign_pivot_decision: err={:?}", e);
-                internal_error()
-            })
-    }
-
-    pub fn pos_get_chosen_proposal(&self) -> RpcResult<Option<RpcPosBlock>> {
-        let maybe_block = self
-            .pos_handler
-            .get_chosen_proposal()
-            .map_err(|e| {
-                warn!("pos_get_chosen_proposal: err={:?}", e);
-                internal_error()
-            })?
-            .and_then(|b| {
-                let block_hash = b.id();
-                self.pos_handler
-                    .cached_db()
-                    .get_block(&block_hash)
-                    .ok()
-                    .map(|executed_block| {
-                        let executed_block = executed_block.lock();
-                        RpcPosBlock {
-                            hash: hash_value_to_h256(b.id()),
-                            epoch: U64::from(b.epoch()),
-                            round: U64::from(b.round()),
-                            last_tx_number: executed_block
-                                .output()
-                                .version()
-                                .unwrap_or_default()
-                                .into(),
-                            miner: b.author().map(|a| H256::from(a.to_u8())),
-                            parent_hash: hash_value_to_h256(b.parent_id()),
-                            timestamp: U64::from(b.timestamp_usecs()),
-                            pivot_decision: executed_block
-                                .output()
-                                .pivot_block()
-                                .as_ref()
-                                .map(Decision::from),
-                            height: executed_block
-                                .output()
-                                .executed_trees()
-                                .pos_state()
-                                .current_view()
-                                .into(),
-                            signatures: vec![],
-                        }
-                    })
-            });
-        Ok(maybe_block)
-    }
-
     pub fn get_pos_reward_by_epoch(
-        &self, epoch: cfx_rpc_cfx_types::EpochNumber,
-    ) -> RpcResult<Option<PoSEpochReward>> {
-        let maybe_block = self.primitive_block_by_epoch_number(epoch);
-        if maybe_block.is_none() {
-            return Ok(None);
-        }
-        let block = maybe_block.unwrap();
-        if block.block_header.pos_reference().is_none() {
-            return Ok(None);
-        }
-
-        match self
-            .data_man
-            .block_by_hash(block.block_header.parent_hash(), false)
-        {
-            None => Ok(None),
-            Some(parent_block) => {
-                if parent_block.block_header.pos_reference().is_none() {
-                    return Ok(None);
-                }
-                let block_pos_ref =
-                    block.block_header.pos_reference().expect("checked above");
-                let parent_pos_ref = parent_block
-                    .block_header
-                    .pos_reference()
-                    .expect("checked above");
-
-                if block_pos_ref == parent_pos_ref {
-                    return Ok(None);
-                }
-
-                let hash = HashValue::from_slice(parent_pos_ref.as_bytes())
-                    .map_err(|_| internal_error())?;
-                let pos_block = self
-                    .pos_handler
-                    .pos_ledger_db()
-                    .get_committed_block_by_hash(&hash)
-                    .map_err(|_| internal_error())?;
-                let maybe_epoch_rewards =
-                    self.data_man.pos_reward_by_pos_epoch(pos_block.epoch);
-                if maybe_epoch_rewards.is_none() {
-                    return Ok(None);
-                }
-                let epoch_rewards = maybe_epoch_rewards.expect("checked above");
-                if epoch_rewards.execution_epoch_hash
-                    != block.block_header.hash()
-                {
-                    return Ok(None);
-                }
-                let reward_info: PoSEpochReward = convert_to_pos_epoch_reward(
-                    epoch_rewards,
-                    *self.network.get_network_type(),
-                )
-                .map_err(|_| internal_error())?;
-                Ok(Some(reward_info))
-            }
-        }
+        &self, _epoch: cfx_rpc_cfx_types::EpochNumber,
+    ) -> RpcResult<Option<PoSEconomics>> {
+        Ok(None)
     }
 }

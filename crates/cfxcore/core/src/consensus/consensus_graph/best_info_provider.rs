@@ -46,10 +46,7 @@ impl ConsensusGraph {
     }
 
     pub fn latest_finalized_epoch_number(&self) -> u64 {
-        self.inner
-            .read_recursive()
-            .latest_epoch_confirmed_by_pos()
-            .1
+        self.inner.read_recursive().best_pivot_decision.1
     }
 
     pub fn best_chain_id(&self) -> AllChainID {

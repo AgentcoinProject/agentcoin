@@ -29,16 +29,9 @@ cfxkey = { workspace = true }
 rustc-hex = { workspace = true }
 env_logger = { workspace = true }
 malloc_size_of = { workspace = true }
-diem-crypto = { workspace = true }
-diem-types = { workspace = true }
-pos-ledger-db = { workspace = true }
-executor = { workspace = true }                                           # used by pos-genesis-tool
-storage-interface = { workspace = true }
-bcs = { workspace = true }
 tempfile = { workspace = true }
 parity-version = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }
-bls-signatures = { workspace = true }
 cfx-executor = { workspace = true }
 cfx-execute-helper = { workspace = true }
 cfx-mallocator-utils = { workspace = true }
@@ -47,14 +40,18 @@ libc = { workspace = true }
 # [target.'cfg(not(target_env = "msvc"))'.dependencies]
 # tikv-jemallocator = { workspace = true }
 
+[[bin]]
+name = "conflux"
+path = "src/main.rs"
+
+# PoS-related binaries excluded - PoS has been removed from the codebase
+# cfx-gen-dot and pos-genesis-tool are no longer buildable
+
 [features]
 default = ["jemalloc-global"]
 deadlock-detection = ["parking_lot/deadlock_detection"]
 u64-mpt-db-key = ["client/u64_mpt_db_key"]
-# According to Rust's feature unification, when a feature is enabled for a dependency in the root package,
-# it will be enabled across all paths depending on that package. 
-# (https://doc.rust-lang.org/cargo/reference/features.html#feature-unification)
-blst-portable = ["bls-signatures/blst-portable"]
+
 align_evm = ["cfx-executor/align_evm", "cfx-execute-helper/align_evm"]
 # mallocator related features
 jemalloc-global = ["malloc_size_of/jemalloc", "cfx-mallocator-utils/jemalloc"]

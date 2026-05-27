@@ -2,11 +2,9 @@
 // Conflux is free software and distributed under GNU General Public License.
 // See http://www.gnu.org/licenses/
 
-use cfx_bytes as bytes;
 use cfxkey as keylib;
 use log::{debug, info, trace};
 
-use crate::bytes::Bytes;
 use cfx_types::{
     address_util::AddressUtil, cal_contract_address, Address, AddressSpaceUtil,
     BigEndianHash, CreateContractAddressType, H256, H512, U256, U512,
@@ -194,8 +192,16 @@ impl TransactionGenerator {
                 .get_state_account_info(&sender_address.with_native_space())
                 .unwrap();
             if nonce.cmp(sender_nonce) != Ordering::Equal {
-                *sender_nonce = nonce.clone();
-                balance_map.insert(sender_address.clone(), balance.clone());
+                if nonce > *sender_nonce {
+                    // Chain advanced beyond our local view, update
+                    *sender_nonce = nonce.clone();
+                    balance_map.insert(sender_address.clone(), balance.clone());
+                } else {
+                    // Our pending tx hasn't been mined yet.
+                    // Don't reset the nonce — just skip this sender
+                    // and try another one.
+                    continue;
+                }
             }
             trace!(
                 "receiver={:?} value={:?} nonce={:?}",
@@ -208,13 +214,13 @@ impl TransactionGenerator {
             let tx: Transaction = NativeTransaction {
                 nonce: *sender_nonce,
                 gas_price: U256::from(1u64),
-                gas: U256::from(21000u64),
+                gas: U256::from(50000u64),
                 value: balance_to_transfer,
                 action: Action::Call(receiver_address),
                 storage_limit: 0,
                 chain_id: txgen.consensus.best_chain_id().in_native_space(),
                 epoch_height: txgen.consensus.best_epoch_number(),
-                data: Bytes::new(),
+                data: vec![0u8; 200],
             }
             .into();
 

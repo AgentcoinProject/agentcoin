@@ -9,12 +9,12 @@ use cfx_parameters::{
     consensus::{
         CIP112_HEADER_CUSTOM_FIRST_ELEMENT,
         DAO_VOTE_HEADER_CUSTOM_FIRST_ELEMENT,
-        NEXT_HARDFORK_HEADER_CUSTOM_FIRST_ELEMENT, ONE_UCFX_IN_DRIP,
+        NEXT_HARDFORK_HEADER_CUSTOM_FIRST_ELEMENT, ONE_UAGENTIC_IN_DRIP,
         TANZANITE_HEADER_CUSTOM_FIRST_ELEMENT,
     },
     consensus_internal::{
         ANTICONE_PENALTY_RATIO, DAO_PARAMETER_VOTE_PERIOD,
-        INITIAL_BASE_MINING_REWARD_IN_UCFX,
+        INITIAL_BASE_MINING_REWARD_IN_UAGENTIC,
     },
 };
 use cfx_types::{AllChainID, Space, SpaceMap, U256, U512};
@@ -165,7 +165,7 @@ pub struct TransitionsEpochHeight {
 impl Default for CommonParams {
     fn default() -> Self {
         let mut base_block_rewards = BTreeMap::new();
-        base_block_rewards.insert(0, INITIAL_BASE_MINING_REWARD_IN_UCFX.into());
+        base_block_rewards.insert(0, INITIAL_BASE_MINING_REWARD_IN_UAGENTIC.into());
         CommonParams {
             maximum_extra_data_size: 0x20,
             network_id: 0x1,
@@ -266,7 +266,7 @@ impl CommonParams {
             .find(|&(block, _)| *block <= height)
             .expect("Current block's reward is not found; this indicates a chain config error");
         // Possible decay computation based on past_block_count.
-        U512::from(start_base_ward) * U512::from(ONE_UCFX_IN_DRIP)
+        U512::from(start_base_ward) * U512::from(ONE_UAGENTIC_IN_DRIP)
     }
 
     pub fn custom_prefix(&self, height: BlockHeight) -> Option<Vec<Bytes>> {

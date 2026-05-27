@@ -45,7 +45,6 @@ use cfx_parameters::light::{
     MAX_TXS_TO_SEND, MAX_WITNESSES_TO_SEND,
 };
 use cfx_types::H256;
-use diem_types::validator_config::{ConsensusPublicKey, ConsensusVRFPublicKey};
 use malloc_size_of_derive::MallocSizeOf as DeriveMallocSizeOf;
 use network::{
     node_table::NodeId, service::ProtocolVersion,
@@ -1051,7 +1050,6 @@ impl NetworkProtocolHandler for Provider {
     fn on_peer_connected(
         &self, _io: &dyn NetworkContext, node_id: &NodeId,
         peer_protocol_version: ProtocolVersion,
-        _pos_public_key: Option<(ConsensusPublicKey, ConsensusVRFPublicKey)>,
     ) {
         debug!(
             "on_peer_connected: peer={:?} version={}",

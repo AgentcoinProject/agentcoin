@@ -233,23 +233,6 @@ pub struct Cli {
     )]
     pub account_provider_refresh_time_ms: Option<String>,
 
-    ///  Sets the encryption password for the pos private key file. It's used
-    /// to encrypt a new generated key or to decrypt an existing key file.
-    #[arg(
-        id = "dev-pos-private-key-encryption-password",
-        long = "dev-pos-private-key-encryption-password",
-        value_name = "PASSWD"
-    )]
-    pub dev_pos_private_key_encryption_password: Option<String>,
-
-    /// If true, the node will start PoS election and voting if it's available.
-    #[arg(
-        id = "pos-started-as-voter",
-        long = "pos-started-as-voter",
-        value_name = "BOOL"
-    )]
-    pub pos_started_as_voter: Option<String>,
-
     #[arg(long)]
     pub light: bool,
     #[arg(long)]
@@ -874,9 +857,6 @@ pub enum RpcLocalCommand {
     /// Test subcommands (used for test purpose only)
     #[command(subcommand_required = true, arg_required_else_help = true)]
     Test(RpcLocalTestSubcommands),
-    /// PoS subcommands
-    #[command(subcommand_required = true, arg_required_else_help = true)]
-    Pos(RpcLocalPosSubcommands),
 }
 
 #[derive(Args, Debug)]
@@ -1353,103 +1333,4 @@ pub struct RpcLocalTestStatusArgs {
     )]
     pub rpc_method: String,
 }
-#[derive(Args, Debug)]
-pub struct RpcLocalPosSubcommands {
-    #[command(subcommand)]
-    pub command: RpcLocalPosCommand,
-}
 
-#[derive(Subcommand, Debug)]
-pub enum RpcLocalPosCommand {
-    /// Return the transaction data needed to register the PoS keys
-    Register(RpcLocalPosRegisterArgs),
-    /// Stop sending PoS election transactions.
-    #[command(name = "stop_election")]
-    StopElection(RpcLocalPosStopElectionArgs),
-    /// Start PoS voting.
-    #[command(name = "start_voting")]
-    StartVoting(RpcLocalPosStartVotingArgs),
-    /// Stop PoS voting.
-    #[command(name = "stop_voting")]
-    StopVoting(RpcLocalPosStopVotingArgs),
-    /// Show if the node is voting.
-    #[command(name = "voting_status")]
-    VotingStatus(RpcLocalPosVotingStatusArgs),
-}
-
-#[derive(Args, Debug)]
-pub struct RpcLocalPosRegisterArgs {
-    #[arg(
-        id = "rpc-method",
-        long = "rpc-method",
-        default_value = "test_posRegister",
-        hide = true
-    )]
-    pub rpc_method: String,
-    #[arg(
-        id = "rpc-args",
-        long = "rpc-args",
-        hide = true,
-        default_value = "power:u64",
-        value_delimiter = ','
-    )]
-    pub rpc_args: Vec<String>,
-    /// The voting power to register (one voting power is 100 staked CFX)
-    #[arg(long, required = true, value_name = "POWER")]
-    pub power: u64,
-}
-
-#[derive(Args, Debug)]
-pub struct RpcLocalPosStopElectionArgs {
-    #[arg(
-        id = "rpc-method",
-        long = "rpc-method",
-        default_value = "test_posStopElection",
-        hide = true
-    )]
-    pub rpc_method: String,
-}
-
-#[derive(Args, Debug)]
-pub struct RpcLocalPosStartVotingArgs {
-    #[arg(
-        id = "rpc-method",
-        long = "rpc-method",
-        default_value = "test_posStartVoting",
-        hide = true
-    )]
-    pub rpc_method: String,
-    #[arg(
-        id = "rpc-args",
-        long = "rpc-args",
-        hide = true,
-        default_value = "initialize:bool",
-        value_delimiter = ','
-    )]
-    pub rpc_args: Vec<String>,
-    /// set this means the node uses its local safety data instead of a saved
-    /// data file from another primary node
-    #[arg(long)]
-    pub initialize: bool,
-}
-
-#[derive(Args, Debug)]
-pub struct RpcLocalPosStopVotingArgs {
-    #[arg(
-        id = "rpc-method",
-        long = "rpc-method",
-        default_value = "test_posStopVoting",
-        hide = true
-    )]
-    pub rpc_method: String,
-}
-#[derive(Args, Debug)]
-pub struct RpcLocalPosVotingStatusArgs {
-    #[arg(
-        id = "rpc-method",
-        long = "rpc-method",
-        default_value = "test_posVotingStatus",
-        hide = true
-    )]
-    pub rpc_method: String,
-}

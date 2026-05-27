@@ -592,9 +592,9 @@ impl RpcServerConfig {
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct TransportRpcModuleConfig {
     /// http module configuration
-    http: Option<RpcModuleSelection>,
+    pub http: Option<RpcModuleSelection>,
     /// ws module configuration
-    ws: Option<RpcModuleSelection>,
+    pub ws: Option<RpcModuleSelection>,
 }
 
 impl TransportRpcModuleConfig {
@@ -683,11 +683,11 @@ impl TransportRpcModuleConfig {
 #[derive(Debug, Clone, Default)]
 pub struct TransportRpcModules<Context = ()> {
     /// The original config
-    config: TransportRpcModuleConfig,
+    pub config: TransportRpcModuleConfig,
     /// rpcs module for http
-    http: Option<RpcModule<Context>>,
+    pub http: Option<RpcModule<Context>>,
     /// rpcs module for ws
-    ws: Option<RpcModule<Context>>,
+    pub ws: Option<RpcModule<Context>>,
 }
 
 // === impl TransportRpcModules ===

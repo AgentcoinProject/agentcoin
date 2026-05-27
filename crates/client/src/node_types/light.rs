@@ -64,7 +64,6 @@ impl LightClient {
             _genesis_accounts,
             data_man,
             pow,
-            pos_verifier,
             txpool,
             consensus,
             sync_graph,
@@ -102,7 +101,6 @@ impl LightClient {
                 txpool.clone(),
                 data_man.clone(),
                 network.clone(),
-                pos_verifier.clone(),
                 accounts.clone(),
                 light.clone(),
                 exit.clone(),
@@ -119,7 +117,6 @@ impl LightClient {
                 txpool.clone(),
                 data_man.clone(),
                 network.clone(),
-                pos_verifier.clone(),
                 accounts,
                 light.clone(),
                 exit,
@@ -135,7 +132,6 @@ impl LightClient {
         Ok(Box::new(ClientComponents {
             data_manager_weak_ptr: Arc::downgrade(&data_man),
             blockgen: None,
-            pos_handler: Some(pos_verifier),
             other_components: LightClientExtraComponents {
                 consensus,
                 cfx_rpc_server_handle,

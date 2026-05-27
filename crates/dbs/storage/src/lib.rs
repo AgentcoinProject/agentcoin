@@ -22,7 +22,9 @@ pub mod state_manager;
 #[macro_use]
 pub mod storage_db;
 
+// Re-added: DumpedMptKvIterator is used by mpt_merger.rs production code
 pub mod tests;
+// simple_mpt module is gated by #[cfg(test)] inside merkle_patricia_trie/mod.rs
 
 mod impls;
 
@@ -201,9 +203,13 @@ pub use self::{
         delta_mpt::*,
         errors::{Error, Result},
         merkle_patricia_trie::{
-            mpt_cursor::rlp_key_value_len, simple_mpt::*,
+            mpt_cursor::rlp_key_value_len,
             trie_proof::TrieProofNode, CompressedPathRaw, KVInserter,
             MptKeyValue, TrieProof, VanillaChildrenTable,
+            simple_mpt::{
+                into_simple_mpt_key, make_simple_mpt, simple_mpt_merkle_root,
+                simple_mpt_proof, SimpleMpt,
+            },
         },
         node_merkle_proof::{NodeMerkleProof, StorageRootProof},
         proof_merger::StateProofMerger,
@@ -230,8 +236,8 @@ pub use self::{
     storage_db::{KeyValueDbIterableTrait, KeyValueDbTrait},
 };
 
-#[cfg(any(test, feature = "testonly_code"))]
-pub use self::tests::new_state_manager_for_unit_test as new_storage_manager_for_testing;
+// TODO: re-add simple_mpt and tests modules when they are implemented
+// pub use self::tests::new_state_manager_for_unit_test as new_storage_manager_for_testing;
 use crate::impls::replicated_state;
 use cfx_internal_common::StateRootWithAuxInfo;
 use cfx_types::Space;

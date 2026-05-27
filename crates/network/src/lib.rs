@@ -44,7 +44,7 @@ use crate::{
     },
 };
 use cfx_addr::Network;
-use diem_types::validator_config::{ConsensusPublicKey, ConsensusVRFPublicKey};
+
 use ipnetwork::{IpNetwork, IpNetworkError};
 use keylib::Secret;
 use priority_send_queue::SendQueuePriority;
@@ -251,7 +251,6 @@ pub trait NetworkProtocolHandler: Sync + Send {
     fn on_peer_connected(
         &self, io: &dyn NetworkContext, node_id: &NodeId,
         peer_protocol_version: ProtocolVersion,
-        pos_public_key: Option<(ConsensusPublicKey, ConsensusVRFPublicKey)>,
     );
 
     fn on_peer_disconnected(&self, io: &dyn NetworkContext, node_id: &NodeId);

@@ -1,11 +1,16 @@
 use super::State;
 use cfx_parameters::{
-    consensus::ONE_CFX_IN_DRIP, consensus_internal::CIP137_BASEFEE_PROP_INIT,
+    consensus::ONE_AGENTIC_IN_DRIP, consensus_internal::CIP137_BASEFEE_PROP_INIT,
 };
 use cfx_types::U256;
+use lazy_static::lazy_static;
 
-use cfx_parameters::staking::INTEREST_RATE_PER_BLOCK_SCALE;
 use cfx_statedb::global_params::*;
+
+
+lazy_static! {
+    pub static ref INTEREST_RATE_PER_BLOCK_SCALE: U256 = U256::from(ONE_AGENTIC_IN_DRIP);
+}
 
 impl State {
     /// Calculate the secondary reward for the next block number.
@@ -35,23 +40,7 @@ impl State {
         base_reward
     }
 
-    pub fn distributable_pos_interest(&self) -> U256 {
-        self.global_stat.get::<DistributablePoSInterest>()
-    }
-
-    pub fn last_distribute_block(&self) -> u64 {
-        self.global_stat.refr::<LastDistributeBlock>().as_u64()
-    }
-
-    pub fn reset_pos_distribute_info(&mut self, current_block_number: u64) {
-        *self.global_stat.val::<DistributablePoSInterest>() = U256::zero();
-        *self.global_stat.val::<LastDistributeBlock>() =
-            U256::from(current_block_number);
-    }
-
     pub fn burn_by_cip1559(&mut self, by: U256) {
-        // This function is called after transaction exeuction. At this time,
-        // the paid transaction fee has already been in the core space.
         *self.global_stat.val::<TotalBurnt1559>() += by;
         self.sub_total_issued(by);
     }
@@ -69,7 +58,7 @@ impl State {
             return U256::zero();
         }
         let prop = self.get_base_price_prop();
-        base_price - base_price * prop / (U256::from(ONE_CFX_IN_DRIP) + prop)
+        base_price - base_price * prop / (U256::from(ONE_AGENTIC_IN_DRIP) + prop)
     }
 }
 

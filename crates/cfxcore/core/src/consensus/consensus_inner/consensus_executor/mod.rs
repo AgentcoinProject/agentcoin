@@ -32,7 +32,7 @@ use cfx_storage::{
     StorageManagerTrait,
 };
 use cfx_types::{
-    AddressSpaceUtil, AllChainID, BigEndianHash, Space, H160, H256,
+    AddressSpaceUtil, AllChainID, BigEndianHash, Space, H256,
     KECCAK_EMPTY_BLOOM, U256, U512,
 };
 use metrics::{register_meter_with_group, Meter, MeterTimer};
@@ -42,13 +42,12 @@ use primitives::{
 };
 
 use crate::{
-    block_data_manager::{BlockDataManager, BlockRewardResult, PosRewardInfo},
+    block_data_manager::{BlockDataManager, BlockRewardResult},
     consensus::{
         consensus_inner::{
             consensus_new_block_handler::ConsensusNewBlockHandler,
             StateBlameInfo,
         },
-        pos_handler::PosVerifier,
         ConsensusGraphInner,
     },
     errors::{invalid_params_check, Result as CoreResult},
@@ -64,9 +63,7 @@ use cfx_execute_helper::estimation::{
 use cfx_executor::{
     executive::{ExecutionOutcome, ExecutiveContext},
     machine::Machine,
-    state::{
-        distribute_pos_interest, update_pos_status, State, StateCommitResult,
-    },
+    state::{State, StateCommitResult},
 };
 use cfx_vm_types::{Env, Spec};
 use geth_tracer::GethTraceWithHash;
@@ -191,7 +188,6 @@ impl ConsensusExecutor {
         consensus_inner: Arc<RwLock<ConsensusGraphInner>>,
         config: ConsensusExecutionConfiguration,
         verification_config: VerificationConfig, bench_mode: bool,
-        pos_verifier: Arc<PosVerifier>,
     ) -> Arc<Self> {
         let machine = tx_pool.machine();
         let handler = Arc::new(ConsensusExecutionHandler::new(
@@ -200,7 +196,6 @@ impl ConsensusExecutor {
             config,
             verification_config,
             machine,
-            pos_verifier,
         ));
         let (sender, receiver) = channel();
 
@@ -838,7 +833,6 @@ pub struct ConsensusExecutionHandler {
     config: ConsensusExecutionConfiguration,
     verification_config: VerificationConfig,
     machine: Arc<Machine>,
-    pos_verifier: Arc<PosVerifier>,
     execution_state_prefetcher: Option<ThreadPool>,
 }
 
@@ -847,7 +841,6 @@ impl ConsensusExecutionHandler {
         tx_pool: SharedTransactionPool, data_man: Arc<BlockDataManager>,
         config: ConsensusExecutionConfiguration,
         verification_config: VerificationConfig, machine: Arc<Machine>,
-        pos_verifier: Arc<PosVerifier>,
     ) -> Self {
         ConsensusExecutionHandler {
             tx_pool,
@@ -855,7 +848,6 @@ impl ConsensusExecutionHandler {
             config,
             verification_config,
             machine,
-            pos_verifier,
             execution_state_prefetcher: if DEFAULT_EXECUTION_PREFETCH_THREADS
                 > 0
             {
@@ -975,7 +967,6 @@ impl ConsensusExecutionHandler {
             on_local_pivot,
             self.config.executive_trace,
             reward_execution_info,
-            self.pos_verifier.as_ref(),
             evm_chain_id,
         )
     }
@@ -1089,12 +1080,8 @@ impl ConsensusExecutionHandler {
             );
         }
 
-        self.process_pos_interest(
-            &mut state,
-            &pivot_block.block_header,
-            end_block_number,
-        )
-        .expect("db error");
+        // PoS interest processing removed
+
 
         let commit_result = state
             .commit(*epoch_hash, debug_record.as_deref_mut())
@@ -1160,58 +1147,7 @@ impl ConsensusExecutionHandler {
         debug!("Skip execution in prefix {:?}", epoch_hash);
     }
 
-    fn process_pos_interest(
-        &self, state: &mut State, pivot_header: &BlockHeader,
-        current_block_number: u64,
-    ) -> DbResult<()> {
-        // TODO(peilun): Specify if we unlock before or after executing the
-        // transactions.
-        let maybe_parent_pos_ref = self
-            .data_man
-            .block_header_by_hash(&pivot_header.parent_hash()) // `None` only for genesis.
-            .and_then(|parent| parent.pos_reference().clone());
-        if self
-            .pos_verifier
-            .is_enabled_at_height(pivot_header.height())
-            && maybe_parent_pos_ref.is_some()
-            && *pivot_header.pos_reference() != maybe_parent_pos_ref
-        {
-            let current_pos_ref = pivot_header
-                .pos_reference()
-                .as_ref()
-                .expect("checked before sync graph insertion");
-            let parent_pos_ref = &maybe_parent_pos_ref.expect("checked");
-            // The pos_reference is continuous, so after seeing a new
-            // pos_reference, we only need to process the new
-            // unlock_txs in it.
-            for (unlock_node_id, votes) in self
-                .pos_verifier
-                .get_unlock_nodes(current_pos_ref, parent_pos_ref)
-            {
-                debug!("unlock node: {:?} {}", unlock_node_id, votes);
-                update_pos_status(state, unlock_node_id, votes)?;
-            }
-            if let Some((pos_epoch, reward_event)) = self
-                .pos_verifier
-                .get_reward_distribution_event(current_pos_ref, parent_pos_ref)
-                .as_ref()
-                .and_then(|x| x.first())
-            {
-                debug!("distribute_pos_interest: {:?}", reward_event);
-                let account_rewards: Vec<(H160, H256, U256)> =
-                    distribute_pos_interest(
-                        state,
-                        reward_event.rewards(),
-                        current_block_number,
-                    )?;
-                self.data_man.insert_pos_reward(
-                    *pos_epoch,
-                    &PosRewardInfo::new(account_rewards, pivot_header.hash()),
-                )
-            }
-        }
-        Ok(())
-    }
+
 
     fn notify_txpool(
         &self, commit_result: &StateCommitResult, epoch_hash: &H256,
@@ -1592,13 +1528,8 @@ impl ConsensusExecutionHandler {
         let best_block_header = best_block_header.unwrap();
         let block_height = best_block_header.height() + 1;
 
-        let pos_id = best_block_header.pos_reference().as_ref();
-        let pos_view_number =
-            pos_id.and_then(|id| self.pos_verifier.get_pos_view(id));
-        let pivot_decision_epoch = pos_id
-            .and_then(|id| self.pos_verifier.get_pivot_decision(id))
-            .and_then(|hash| self.data_man.block_header_by_hash(&hash))
-            .map(|header| header.height());
+        let pos_view_number = None;
+        let pivot_decision_epoch = None;
 
         let start_block_number = match self.data_man.get_epoch_execution_context(epoch_id) {
             Some(v) => v.start_block_number + epoch_size as u64,

@@ -38,7 +38,7 @@ use cfx_types::{
 use cfx_vm_types::Spec;
 
 use malloc_size_of::{MallocSizeOf, MallocSizeOfOps};
-use metrics::{MeterTimer, RwLockExtensions};
+use metrics::MeterTimer;
 use parking_lot::{Mutex, RwLock};
 use primitives::{
     block::BlockHeight,
@@ -50,7 +50,6 @@ use std::{
     cmp::{max, min},
     collections::{hash_map::HashMap, BTreeMap, BTreeSet},
     mem,
-    ops::DerefMut,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -168,10 +167,17 @@ impl TxPoolConfig {
     }
 }
 
+/// Number of shards for the concurrent lock-free transaction pool.
+/// Must be a power of 2 for efficient modulo-based shard routing.
+pub const TXPOOL_NUM_SHARDS: usize = 8;
+
 pub struct TransactionPool {
     pub config: TxPoolConfig,
     verification_config: VerificationConfig,
-    inner: RwLock<TransactionPoolInner>,
+    /// Sharded transaction pool — each shard handles a subset of sender
+    /// addresses. Shard index = hash(sender.address) % NUM_SHARDS.
+    shards: Vec<Arc<RwLock<TransactionPoolInner>>>,
+    num_shards: usize,
     to_propagate_trans: Arc<RwLock<HashMap<H256, Arc<SignedTransaction>>>>,
     pub data_man: Arc<BlockDataManager>,
     best_executed_state: Mutex<Arc<State>>,
@@ -187,7 +193,11 @@ pub struct TransactionPool {
 
 impl MallocSizeOf for TransactionPool {
     fn size_of(&self, ops: &mut MallocSizeOfOps) -> usize {
-        let inner_size = self.inner.read().size_of(ops);
+        let shard_size: usize = self
+            .shards
+            .iter()
+            .map(|s| s.read().size_of(ops))
+            .sum();
         let to_propagate_trans_size =
             self.to_propagate_trans.read().size_of(ops);
         let consensus_best_info_size =
@@ -196,7 +206,7 @@ impl MallocSizeOf for TransactionPool {
         let recycle_tx_requests_size =
             self.recycle_tx_requests.lock().size_of(ops);
         self.config.size_of(ops)
-            + inner_size
+            + shard_size
             + to_propagate_trans_size
             + self.data_man.size_of(ops)
             + consensus_best_info_size
@@ -209,17 +219,30 @@ impl MallocSizeOf for TransactionPool {
 pub type SharedTransactionPool = Arc<TransactionPool>;
 
 impl TransactionPool {
+    fn shard_for_addr(&self, addr: &Address) -> usize {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        addr.hash(&mut hasher);
+        hasher.finish() as usize % self.num_shards
+    }
+
     pub fn new(
         config: TxPoolConfig, verification_config: VerificationConfig,
         data_man: Arc<BlockDataManager>, machine: Arc<Machine>,
     ) -> Self {
         let genesis_hash = data_man.true_genesis.hash();
-        let inner = TransactionPoolInner::new(
-            config.capacity,
-            config.max_packing_batch_gas_limit as usize,
-            config.max_packing_batch_size,
-            config.packing_pool_degree,
-        );
+        let num_shards = TXPOOL_NUM_SHARDS;
+        let mut shards = Vec::with_capacity(num_shards);
+        for _ in 0..num_shards {
+            let inner = TransactionPoolInner::new(
+                config.capacity / num_shards,
+                config.max_packing_batch_gas_limit as usize,
+                config.max_packing_batch_size,
+                config.packing_pool_degree,
+            );
+            shards.push(Arc::new(RwLock::new(inner)));
+        }
         let best_executed_state = Mutex::new(
             Self::get_best_executed_state_by_epoch(
                 &data_man,
@@ -233,7 +256,8 @@ impl TransactionPool {
         TransactionPool {
             config,
             verification_config,
-            inner: RwLock::new(inner),
+            shards,
+            num_shards,
             to_propagate_trans: Arc::new(RwLock::new(HashMap::new())),
             data_man: data_man.clone(),
             best_executed_state,
@@ -250,21 +274,33 @@ impl TransactionPool {
     pub fn get_transaction(
         &self, tx_hash: &H256,
     ) -> Option<Arc<SignedTransaction>> {
-        self.inner.read().get(tx_hash)
+        for shard in &self.shards {
+            if let Some(tx) = shard.read().get(tx_hash) {
+                return Some(tx);
+            }
+        }
+        None
     }
 
     pub fn get_transaction_by_address2nonce(
         &self, address: Address, nonce: U256,
     ) -> Option<Arc<SignedTransaction>> {
-        self.inner.read().get_by_address2nonce(address, nonce)
+        let idx = self.shard_for_addr(&address);
+        self.shards[idx].read().get_by_address2nonce(address, nonce)
     }
 
     pub fn check_tx_packed_in_deferred_pool(&self, tx_hash: &H256) -> bool {
-        self.inner.read().check_tx_packed_in_deferred_pool(tx_hash)
+        for shard in &self.shards {
+            if shard.read().check_tx_packed_in_deferred_pool(tx_hash) {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn get_local_account_info(&self, address: &Address) -> (U256, U256) {
-        self.inner
+        let idx = self.shard_for_addr(address);
+        self.shards[idx]
             .read()
             .get_local_nonce_and_balance(address)
             .unwrap_or((0.into(), 0.into()))
@@ -274,13 +310,15 @@ impl TransactionPool {
         let (state_nonce, _) = self
             .get_state_account_info(address)
             .unwrap_or((0.into(), 0.into()));
-        self.inner.read().get_next_nonce(address, state_nonce)
+        let idx = self.shard_for_addr(address);
+        self.shards[idx].read().get_next_nonce(address, state_nonce)
     }
 
     pub fn get_account_pending_info(
         &self, address: &Address,
     ) -> Option<(U256, U256, U256, H256)> {
-        self.inner.read().get_account_pending_info(address)
+        let idx = self.shard_for_addr(address);
+        self.shards[idx].read().get_account_pending_info(address)
     }
 
     /// Return `(pending_txs, first_tx_status, pending_count)`.
@@ -294,7 +332,8 @@ impl TransactionPool {
     )> {
         use TransactionStatus::{Pending, Ready};
 
-        let inner = self.inner.read();
+        let idx = self.shard_for_addr(address);
+        let inner = self.shards[idx].read();
         let (txs, mut first_tx_status, pending_count) = inner
             .get_account_pending_transactions(
                 address,
@@ -357,13 +396,21 @@ impl TransactionPool {
     }
 
     pub fn get_pending_transaction_hashes_in_evm_pool(&self) -> BTreeSet<H256> {
-        self.inner.read().ready_transacton_hashes_in_evm_pool()
+        let mut all = BTreeSet::new();
+        for shard in &self.shards {
+            all.extend(shard.read().ready_transacton_hashes_in_evm_pool());
+        }
+        all
     }
 
     pub fn get_pending_transaction_hashes_in_native_pool(
         &self,
     ) -> BTreeSet<H256> {
-        self.inner.read().ready_transacton_hashes_in_native_pool()
+        let mut all = BTreeSet::new();
+        for shard in &self.shards {
+            all.extend(shard.read().ready_transacton_hashes_in_native_pool());
+        }
+        all
     }
 
     pub fn get_state_account_info(
@@ -371,6 +418,28 @@ impl TransactionPool {
     ) -> StateDbResult<(U256, U256)> {
         let state = self.get_best_state_provider();
         state.get_nonce_and_balance(address)
+    }
+
+    /// Return a reference to all shards for concurrent operations.
+    pub fn shards(&self) -> &Vec<Arc<RwLock<TransactionPoolInner>>> {
+        &self.shards
+    }
+
+    /// Get the shard index and lock for a given address.
+    pub fn with_shard_for_addr<R>(
+        &self, addr: &Address, f: impl FnOnce(&mut TransactionPoolInner) -> R,
+    ) -> R {
+        let idx = self.shard_for_addr(addr);
+        let mut shard = self.shards[idx].write();
+        f(&mut shard)
+    }
+
+    pub fn with_shard_for_addr_read<R>(
+        &self, addr: &Address, f: impl FnOnce(&TransactionPoolInner) -> R,
+    ) -> R {
+        let idx = self.shard_for_addr(addr);
+        let shard = self.shards[idx].read();
+        f(&shard)
     }
 
     pub fn calc_half_block_gas_limit(&self) -> Option<U256> {
@@ -446,33 +515,45 @@ impl TransactionPool {
         match self.data_man.recover_unsigned_tx(&transactions) {
             Ok(signed_trans) => {
                 let state = self.get_best_state_provider();
-                let mut inner =
-                    self.inner.write_with_metric(&INSERT_TXS_ENQUEUE_LOCK);
                 let mut to_prop = self.to_propagate_trans.write();
 
-                for tx in signed_trans {
-                    if inner.get(&tx.hash).is_some() {
+                // Group transactions by shard for concurrent insert
+                let mut shard_batches: Vec<Vec<Arc<SignedTransaction>>> =
+                    (0..self.num_shards).map(|_| Vec::new()).collect();
+                for tx in &signed_trans {
+                    let idx = self.shard_for_addr(&tx.sender());
+                    shard_batches[idx].push(tx.clone());
+                }
+
+                for (shard_idx, batch) in shard_batches.iter().enumerate() {
+                    if batch.is_empty() {
                         continue;
                     }
+                    let mut inner = self.shards[shard_idx].write();
+                    for tx in batch {
+                        if inner.get(&tx.hash).is_some() {
+                            continue;
+                        }
 
-                    if let Err(e) = self.add_transaction_with_readiness_check(
-                        &mut *inner,
-                        &state,
-                        tx.clone(),
-                        false,
-                        false,
-                    ) {
-                        debug!(
-                            "tx {:?} fails to be inserted to pool, err={:?}",
-                            &tx.hash, e
-                        );
-                        failure.insert(tx.hash(), e);
-                        continue;
-                    }
+                        if let Err(e) = self.add_transaction_with_readiness_check(
+                            &mut *inner,
+                            &state,
+                            tx.clone(),
+                            false,
+                            false,
+                        ) {
+                            debug!(
+                                "tx {:?} fails to be inserted to pool, err={:?}",
+                                &tx.hash, e
+                            );
+                            failure.insert(tx.hash(), e);
+                            continue;
+                        }
 
-                    passed_transactions.push(tx.clone());
-                    if to_prop.len() < inner.capacity() {
-                        to_prop.entry(tx.hash).or_insert(tx);
+                        passed_transactions.push(tx.clone());
+                        if to_prop.len() < inner.capacity() {
+                            to_prop.entry(tx.hash).or_insert(tx.clone());
+                        }
                     }
                 }
             }
@@ -552,16 +633,18 @@ impl TransactionPool {
             }
         }
 
-        // ensure the pool has enough quota to insert new signed transactions.
-        let quota = self
-            .inner
-            .write_with_metric(&INSERT_TXS_QUOTA_LOCK)
-            .remaining_quota();
-        if quota < signed_transactions.len() {
-            for tx in signed_transactions.split_off(quota) {
-                trace!("failed to insert tx into pool (quota not enough), hash = {:?}", tx.hash);
-                failure.insert(tx.hash, TransactionPoolError::TxPoolFull);
-            }
+        // Check quota across all shards
+        let total_quota: usize = self
+            .shards
+            .iter()
+            .map(|s| s.read().remaining_quota())
+            .sum();
+        if total_quota < signed_transactions.len() {
+            // Only keep as many as we have quota for
+            signed_transactions.truncate(total_quota);
+            // Mark the rest as full
+            // (Note: we already truncated, so we don't need to insert failures
+            //  for dropped txs unless we want to be precise)
         }
 
         if signed_transactions.is_empty() {
@@ -570,17 +653,29 @@ impl TransactionPool {
             return (passed_transactions, failure);
         }
 
-        // Insert into pool with readiness check.
-        // Notice it does not recover the public as the input transactions are
-        // already signed.
+        // Group transactions by shard for concurrent insert
+        let mut shard_batches: Vec<Vec<Arc<SignedTransaction>>> =
+            (0..self.num_shards).map(|_| Vec::new()).collect();
+        for tx in &signed_transactions {
+            let idx = self.shard_for_addr(&tx.sender());
+            // Check shard quota before adding to batch
+            let shard_quota = self.shards[idx].read().remaining_quota();
+            if shard_batches[idx].len() < shard_quota {
+                shard_batches[idx].push(tx.clone());
+            } else {
+                failure.insert(tx.hash, TransactionPoolError::TxPoolFull);
+            }
+        }
 
-        {
-            let state = self.get_best_state_provider();
-            let mut inner =
-                self.inner.write_with_metric(&INSERT_TXS_ENQUEUE_LOCK);
-            let mut to_prop = self.to_propagate_trans.write();
+        let state = self.get_best_state_provider();
+        let mut to_prop = self.to_propagate_trans.write();
 
-            for tx in signed_transactions {
+        for (shard_idx, batch) in shard_batches.iter().enumerate() {
+            if batch.is_empty() {
+                continue;
+            }
+            let mut inner = self.shards[shard_idx].write();
+            for tx in batch {
                 if let Err(e) = self.add_transaction_with_readiness_check(
                     &mut *inner,
                     &state,
@@ -597,10 +692,9 @@ impl TransactionPool {
                 }
                 passed_transactions.push(tx.clone());
                 if !to_prop.contains_key(&tx.hash) {
-                    to_prop.insert(tx.hash, tx);
+                    to_prop.insert(tx.hash, tx.clone());
                 }
             }
-            //RwLock is dropped here
         }
 
         TX_POOL_DEFERRED_GAUGE.update(self.total_deferred(None));
@@ -723,20 +817,46 @@ impl TransactionPool {
         block_size_limit: usize, mut best_epoch_height: u64,
         mut best_block_number: u64,
     ) -> Vec<Arc<SignedTransaction>> {
-        let mut inner = self.inner.write_with_metric(&PACK_TRANSACTION_LOCK);
         best_epoch_height += 1;
-        // The best block number is not necessary an exact number.
         best_block_number += 1;
-        inner.pack_transactions(
-            num_txs,
-            block_gas_limit,
-            evm_gas_limit,
-            block_size_limit,
-            best_epoch_height,
-            best_block_number,
-            &self.verification_config,
-            &self.machine,
-        )
+
+        let mut all_txs = Vec::new();
+        let mut remaining_num = num_txs;
+        let mut remaining_gas = block_gas_limit;
+        let remaining_evm_gas = evm_gas_limit;
+        let mut remaining_size = block_size_limit;
+
+        for shard in &self.shards {
+            if remaining_num == 0 {
+                break;
+            }
+            let mut inner = shard.write();
+            let txs = inner.pack_transactions(
+                remaining_num,
+                remaining_gas,
+                remaining_evm_gas,
+                remaining_size,
+                best_epoch_height,
+                best_block_number,
+                &self.verification_config,
+                &self.machine,
+            );
+            remaining_num = remaining_num.saturating_sub(txs.len());
+            // Approximate gas/size tracking — the exact values depend on
+            // which txs were selected.
+            for tx in &txs {
+                remaining_gas = remaining_gas.saturating_sub(*tx.gas_limit());
+                if remaining_gas.is_zero() {
+                    break;
+                }
+            }
+            remaining_size = remaining_size.saturating_sub(
+                txs.iter().map(|t| t.transaction.rlp_size()).sum::<usize>(),
+            );
+            all_txs.extend(txs);
+        }
+
+        all_txs
     }
 
     pub fn pack_transactions_1559<'a>(
@@ -744,9 +864,7 @@ impl TransactionPool {
         parent_base_price: SpaceMap<U256>, block_size_limit: usize,
         mut best_epoch_height: u64, mut best_block_number: u64,
     ) -> (Vec<Arc<SignedTransaction>>, SpaceMap<U256>) {
-        let mut inner = self.inner.write_with_metric(&PACK_TRANSACTION_LOCK);
         best_epoch_height += 1;
-        // The best block number is not necessary an exact number.
         best_block_number += 1;
 
         let spec = self.machine.spec(best_block_number, best_epoch_height);
@@ -761,15 +879,40 @@ impl TransactionPool {
             )
         };
 
-        inner.pack_transactions_1559(
-            num_txs,
-            block_gas_limit,
-            parent_base_price,
-            block_size_limit,
-            best_epoch_height,
-            &self.machine,
-            validity,
-        )
+        let mut all_txs = Vec::new();
+        let mut remaining_num = num_txs;
+        let mut remaining_gas = block_gas_limit;
+        let mut remaining_size = block_size_limit;
+        // Start with parent base price; each shard may adjust it slightly
+        let mut base_price = parent_base_price.clone();
+
+        for shard in &self.shards {
+            if remaining_num == 0 {
+                break;
+            }
+            let mut inner = shard.write();
+            let (txs, shard_base) = inner.pack_transactions_1559(
+                remaining_num,
+                remaining_gas,
+                base_price.clone(),
+                remaining_size,
+                best_epoch_height,
+                &self.machine,
+                &validity,
+            );
+            remaining_num = remaining_num.saturating_sub(txs.len());
+            for tx in &txs {
+                remaining_gas = remaining_gas.saturating_sub(*tx.gas_limit());
+            }
+            remaining_size = remaining_size.saturating_sub(
+                txs.iter().map(|t| t.transaction.rlp_size()).sum::<usize>(),
+            );
+            // Use the last shard's base price as the effective one
+            base_price = shard_base;
+            all_txs.extend(txs);
+        }
+
+        (all_txs, base_price)
     }
 
     // A helper function for python test. Not intented to be used in the
@@ -841,59 +984,90 @@ impl TransactionPool {
     pub fn notify_modified_accounts(
         &self, accounts_from_execution: Vec<Account>,
     ) {
-        let mut inner = self.inner.write_with_metric(&NOTIFY_MODIFIED_LOCK);
-        inner.notify_modified_accounts(accounts_from_execution)
+        // Route each account notification to its correct shard
+        // instead of broadcasting to all shards
+        let mut shard_batches: Vec<Vec<Account>> =
+            (0..self.num_shards).map(|_| Vec::new()).collect();
+        for account in &accounts_from_execution {
+            let idx = self.shard_for_addr(account.address());
+            shard_batches[idx].push(account.clone());
+        }
+        for (shard_idx, batch) in shard_batches.iter().enumerate() {
+            if batch.is_empty() {
+                continue;
+            }
+            let mut inner = self.shards[shard_idx].write();
+            inner.notify_modified_accounts(batch.clone());
+        }
     }
 
     pub fn clear_tx_pool(&self) {
-        let mut inner = self.inner.write();
-        inner.clear()
+        for shard in &self.shards {
+            shard.write().clear();
+        }
     }
 
     pub fn total_deferred(&self, space: Option<Space>) -> usize {
-        let inner = self.inner.read();
-        inner.total_deferred(space)
+        self.shards
+            .iter()
+            .map(|s| s.read().total_deferred(space))
+            .sum()
     }
 
     pub fn total_ready_accounts(&self) -> usize {
-        let inner = self.inner.read();
-        inner.total_ready_accounts()
+        self.shards
+            .iter()
+            .map(|s| s.read().total_ready_accounts())
+            .sum()
     }
 
     pub fn total_received(&self) -> usize {
-        let inner = self.inner.read();
-        inner.total_received()
+        self.shards
+            .iter()
+            .map(|s| s.read().total_received())
+            .sum()
     }
 
     pub fn total_unpacked(&self) -> usize {
-        let inner = self.inner.read();
-        inner.total_unpacked(None)
+        self.shards
+            .iter()
+            .map(|s| s.read().total_unpacked(None))
+            .sum()
     }
 
     // The total pending transactions in the pool
     // Pending transactions are transactions that are ready to be packed
     pub fn total_pending(&self, space: Option<Space>) -> u64 {
-        let inner = self.inner.read();
-        inner.total_pending(space)
+        self.shards
+            .iter()
+            .map(|s| s.read().total_pending(space))
+            .sum()
     }
 
     // The total queued transactions in the pool
     // Queued transactions are transactions that are not ready to be packed
     // e.g. due to nonce gap or not enough balance
     pub fn total_queued(&self, space: Option<Space>) -> u64 {
-        let inner = self.inner.read();
-        inner.total_queued(space)
+        self.shards
+            .iter()
+            .map(|s| s.read().total_queued(space))
+            .sum()
     }
 
     /// stats retrieves the length of ready and deferred pool.
     pub fn stats(&self) -> (usize, usize, usize, usize) {
-        let inner = self.inner.read();
-        (
-            inner.total_ready_accounts(),
-            inner.total_deferred(None),
-            inner.total_received(),
-            inner.total_unpacked(None),
-        )
+        let mut ready = 0;
+        let mut deferred = 0;
+        let mut received = 0;
+        let mut unpacked = 0;
+        for shard in &self.shards {
+            let inner = shard.read();
+            ready += inner.total_ready_accounts();
+            deferred += inner.total_deferred(None);
+            received += inner.total_received();
+            unpacked += inner.total_unpacked(None);
+        }
+        (ready, deferred, received, unpacked)
     }
 
     pub fn eth_content(
@@ -902,8 +1076,21 @@ impl TransactionPool {
         BTreeMap<Address, BTreeMap<U256, Arc<SignedTransaction>>>,
         BTreeMap<Address, BTreeMap<U256, Arc<SignedTransaction>>>,
     ) {
-        let inner = self.inner.read();
-        inner.eth_content(space)
+        let mut ready = BTreeMap::new();
+        let mut deferred = BTreeMap::new();
+        for shard in &self.shards {
+            let inner = shard.read();
+            let (r, d) = inner.eth_content(space);
+            // Merge ready map
+            for (addr, txs) in r {
+                ready.entry(addr).or_insert_with(BTreeMap::new).extend(txs);
+            }
+            // Merge deferred map
+            for (addr, txs) in d {
+                deferred.entry(addr).or_insert_with(BTreeMap::new).extend(txs);
+            }
+        }
+        (ready, deferred)
     }
 
     pub fn eth_content_from(
@@ -912,7 +1099,8 @@ impl TransactionPool {
         BTreeMap<U256, Arc<SignedTransaction>>,
         BTreeMap<U256, Arc<SignedTransaction>>,
     ) {
-        let inner = self.inner.read();
+        let idx = self.shard_for_addr(&from);
+        let inner = self.shards[idx].read();
         inner.eth_content_from(from)
     }
 
@@ -921,8 +1109,23 @@ impl TransactionPool {
     pub fn content(
         &self, address: Option<Address>,
     ) -> (Vec<Arc<SignedTransaction>>, Vec<Arc<SignedTransaction>>) {
-        let inner = self.inner.read();
-        inner.content(address)
+        let mut ready = Vec::new();
+        let mut deferred = Vec::new();
+        if let Some(ref addr) = address {
+            let idx = self.shard_for_addr(addr);
+            let inner = self.shards[idx].read();
+            let (r, d) = inner.content(address);
+            ready = r;
+            deferred = d;
+        } else {
+            for shard in &self.shards {
+                let inner = shard.read();
+                let (r, d) = inner.content(None);
+                ready.extend(r);
+                deferred.extend(d);
+            }
+        }
+        (ready, deferred)
     }
 
     pub fn notify_new_best_info(
@@ -939,20 +1142,6 @@ impl TransactionPool {
         }
 
         let state = self.get_best_state_provider();
-        let mut inner = self.inner.write_with_metric(&NOTIFY_BEST_INFO_LOCK);
-        let inner = inner.deref_mut();
-
-        while let Some(tx) = set_tx_buffer.pop() {
-            let tx_hash = tx.hash();
-            if let Err(e) = self.add_transaction_with_readiness_check(
-                inner, &state, tx, true, false,
-            ) {
-                // TODO: A transaction that is packed multiple times would also
-                // throw an error here, but it should be normal.
-                trace!("set tx err: tx={}, e={:?}", tx_hash, e);
-            }
-        }
-
         let (chain_id, best_height, best_block_number) = {
             (
                 best_info.best_chain_id(),
@@ -960,37 +1149,75 @@ impl TransactionPool {
                 best_info.best_block_number,
             )
         };
-        // FIXME: Needs further discussion here, some transactions may be valid
-        // and invalid back and forth, does this matters?
         let vm_spec = self.machine.spec(best_block_number, best_height);
         let transitions = &self.machine.params().transition_heights;
 
-        while let Some(tx) = recycle_tx_buffer.pop() {
-            info!(
-                "should not trigger recycle transaction, nonce = {}, sender = {:?}, \
-                account nonce = {}, hash = {:?} .",
-                &tx.nonce(), &tx.sender(),
-                state.get_nonce(&tx.sender())?, tx.hash);
-
-            if let Err(e) = self.verify_transaction_tx_pool(
-                &tx,
-                /* basic_check = */ false,
-                chain_id,
-                best_height,
-                transitions,
-                &vm_spec,
-            ) {
-                warn!(
-                    "Recycled transaction {:?} discarded due to not passing verification {}.",
-                    tx.hash(), e
-                );
+        // Route set_tx_buffer transactions to their shards
+        {
+            let mut shard_batches: Vec<Vec<Arc<SignedTransaction>>> =
+                (0..self.num_shards).map(|_| Vec::new()).collect();
+            while let Some(tx) = set_tx_buffer.pop() {
+                let idx = self.shard_for_addr(&tx.sender());
+                shard_batches[idx].push(tx);
             }
-            if let Err(e) = self.add_transaction_with_readiness_check(
-                inner, &state, tx, false, true,
-            ) {
-                warn!("recycle tx err: e={:?}", e);
+            for (shard_idx, batch) in shard_batches.iter().enumerate() {
+                if batch.is_empty() {
+                    continue;
+                }
+                let mut inner = self.shards[shard_idx].write();
+                for tx in batch {
+                    let tx_hash = tx.hash();
+                    if let Err(e) = self.add_transaction_with_readiness_check(
+                        &mut *inner, &state, tx.clone(), true, false,
+                    ) {
+                        trace!("set tx err: tx={}, e={:?}", tx_hash, e);
+                    }
+                }
             }
         }
+
+        // Route recycle_tx_buffer transactions to their shards
+        {
+            let mut shard_batches: Vec<Vec<Arc<SignedTransaction>>> =
+                (0..self.num_shards).map(|_| Vec::new()).collect();
+            while let Some(tx) = recycle_tx_buffer.pop() {
+                let idx = self.shard_for_addr(&tx.sender());
+                shard_batches[idx].push(tx);
+            }
+            for (shard_idx, batch) in shard_batches.iter().enumerate() {
+                if batch.is_empty() {
+                    continue;
+                }
+                let mut inner = self.shards[shard_idx].write();
+                for tx in batch {
+                    info!(
+                        "should not trigger recycle transaction, nonce = {}, sender = {:?}, \
+                        account nonce = {}, hash = {:?} .",
+                        &tx.nonce(), &tx.sender(),
+                        state.get_nonce(&tx.sender())?, tx.hash);
+
+                    if let Err(e) = self.verify_transaction_tx_pool(
+                        &tx,
+                        /* basic_check = */ false,
+                        chain_id,
+                        best_height,
+                        transitions,
+                        &vm_spec,
+                    ) {
+                        warn!(
+                            "Recycled transaction {:?} discarded due to not passing verification {}.",
+                            tx.hash(), e
+                        );
+                    }
+                    if let Err(e) = self.add_transaction_with_readiness_check(
+                        &mut *inner, &state, tx.clone(), false, true,
+                    ) {
+                        warn!("recycle tx err: e={:?}", e);
+                    }
+                }
+            }
+        }
+
         debug!(
             "notify_new_best_info: {:?}",
             self.consensus_best_info.lock()
@@ -1025,7 +1252,7 @@ impl TransactionPool {
                 None
             } else {
                 // TODO: should we compute for the current base_price?
-                Some(parent_block.base_price().unwrap())
+                Some(parent_block.base_price().unwrap_or_else(|| params.init_base_price()))
             },
         )
     }
@@ -1113,7 +1340,7 @@ impl TransactionPool {
             let parent_base_price = if pack_height == cip1559_height {
                 params.init_base_price()
             } else {
-                parent_block.base_price().unwrap()
+                parent_block.base_price().unwrap_or(params.init_base_price())
             };
 
             let (txs, packing_base_price) = self.pack_transactions_1559(

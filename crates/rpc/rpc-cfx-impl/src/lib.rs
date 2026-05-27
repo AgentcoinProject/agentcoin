@@ -4,7 +4,6 @@ pub mod common;
 mod debug_handler;
 pub mod helpers;
 pub mod light;
-mod pos_handler;
 mod pubsub;
 mod test_handler;
 mod trace_handler;
@@ -13,9 +12,6 @@ mod txpool_handler;
 pub use cfx_filter_handler::{CfxFilterHandler, UnfinalizedEpochs};
 pub use cfx_handler::{check_balance_against_transaction, CfxHandler};
 pub use debug_handler::DebugHandler;
-pub use pos_handler::{
-    convert_to_pos_epoch_reward, hash_value_to_h256, PosHandler,
-};
 pub use pubsub::PubSubHandler;
 pub use test_handler::TestHandler;
 pub use trace_handler::TraceHandler;

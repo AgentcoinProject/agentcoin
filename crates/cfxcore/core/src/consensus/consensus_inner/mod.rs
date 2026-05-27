@@ -20,9 +20,7 @@ use crate::{
         anticone_cache::AnticoneCache,
         consensus_inner::consensus_executor::ConsensusExecutor,
         debug_recompute::log_invalid_state_root, pastset_cache::PastSetCache,
-        pos_handler::PosVerifier,
     },
-    pos::pow_handler::POS_TERM_EPOCHS,
     state_exposer::{ConsensusGraphBlockExecutionState, STATE_EXPOSER},
     verification::VerificationConfig,
 };
@@ -41,7 +39,7 @@ use malloc_size_of::{MallocSizeOf, MallocSizeOfOps};
 use malloc_size_of_derive::MallocSizeOf as DeriveMallocSizeOf;
 use metrics::{Counter, CounterUsize};
 use primitives::{
-    pos::PosBlockId, Block, BlockHeader, BlockHeaderBuilder, EpochId,
+    Block, BlockHeader, BlockHeaderBuilder, EpochId,
 };
 use slab::Slab;
 use std::{
@@ -81,8 +79,6 @@ pub struct ConsensusInnerConfig {
     /// Control whether we enable the state exposer for the testing purpose.
     pub enable_state_expose: bool,
     /// The deferred epoch count before a confirmed epoch.
-    pub pos_pivot_decision_defer_epoch_count: u64,
-
     pub cip113_pivot_decision_defer_epoch_count: u64,
     pub cip113_transition_height: u64,
 
@@ -96,13 +92,13 @@ pub struct ConsensusInnerConfig {
 }
 
 impl ConsensusInnerConfig {
-    pub fn pos_pivot_decision_defer_epoch_count(
+    pub fn pivot_decision_defer_epoch_count(
         &self, confirmed_height: u64,
     ) -> u64 {
         if confirmed_height >= self.cip113_transition_height {
             self.cip113_pivot_decision_defer_epoch_count
         } else {
-            self.pos_pivot_decision_defer_epoch_count
+            0
         }
     }
 }
@@ -452,7 +448,7 @@ impl Default for ConsensusGraphPivotData {
 pub struct ConsensusGraphInner {
     /// data_man is the handle to access raw block data
     pub data_man: Arc<BlockDataManager>,
-    pub pos_verifier: Arc<PosVerifier>,
+
     pub inner_conf: ConsensusInnerConfig,
     pub pow_config: ProofOfWorkConfig,
     pub pow: Arc<PowComputer>,
@@ -494,13 +490,8 @@ pub struct ConsensusGraphInner {
     cur_era_genesis_timer_chain_height: u64,
     /// The best timer chain difficulty and hash in the current graph
     best_timer_chain_difficulty: i128,
-    best_timer_chain_hash: H256,
-
-    // TODO(lpl): This is initialized as cur_era_genesis for now.
-    // TODO(lpl): It's always used after being updated, so this should be okay.
-    /// The pivot decision of the best (the round is the largest) pos
-    /// reference.
-    best_pos_pivot_decision: (H256, u64),
+    best_timer_chain_hash: H256,        // The pivot decision based on the latest best block.
+        pub best_pivot_decision: (H256, u64),
 
     /// weight_tree maintains the subtree weight of each node in the TreeGraph
     weight_tree: SizeMinLinkCutTree,
@@ -598,7 +589,7 @@ impl ConsensusGraphNode {
 impl ConsensusGraphInner {
     pub fn with_era_genesis(
         pow_config: ProofOfWorkConfig, pow: Arc<PowComputer>,
-        pos_verifier: Arc<PosVerifier>, data_man: Arc<BlockDataManager>,
+        data_man: Arc<BlockDataManager>,
         inner_conf: ConsensusInnerConfig, cur_era_genesis_block_hash: &H256,
         cur_era_stable_block_hash: &H256,
     ) -> Self {
@@ -629,7 +620,7 @@ impl ConsensusGraphInner {
             cur_era_genesis_timer_chain_height: 0,
             best_timer_chain_difficulty: 0,
             best_timer_chain_hash: Default::default(),
-            best_pos_pivot_decision: (
+            best_pivot_decision: (
                 *cur_era_genesis_block_hash,
                 cur_era_genesis_height,
             ),
@@ -640,7 +631,7 @@ impl ConsensusGraphInner {
             pow,
             current_difficulty: initial_difficulty.into(),
             data_man: data_man.clone(),
-            pos_verifier,
+
             inner_conf,
             anticone_cache: AnticoneCache::new(),
             pastset_cache: Default::default(),
@@ -1197,7 +1188,7 @@ impl ConsensusGraphInner {
 
     pub fn check_mining_adaptive_block(
         &mut self, parent_arena_index: usize, referee_indices: Vec<usize>,
-        difficulty: U256, pos_reference: Option<PosBlockId>,
+        difficulty: U256,
     ) -> bool {
         // We first compute anticone barrier for newly mined block
         let parent_anticone_opt = self.anticone_cache.get(parent_arena_index);
@@ -1267,7 +1258,6 @@ impl ConsensusGraphInner {
             None,
             &timer_chain_tuple,
             i128::try_from(difficulty.low_u128()).unwrap(),
-            pos_reference,
         )
     }
 
@@ -1380,11 +1370,11 @@ impl ConsensusGraphInner {
         &mut self, parent_0: usize, anticone_barrier: &BitSet,
         weight_tuple: Option<&Vec<i128>>,
         timer_chain_tuple: &(u64, HashMap<usize, u64>, Vec<usize>, Vec<usize>),
-        difficulty: i128, pos_reference: Option<PosBlockId>,
+        difficulty: i128,
     ) -> bool {
         let mut parent = parent_0;
         let force_confirm =
-            self.compute_block_force_confirm(timer_chain_tuple, pos_reference);
+            self.compute_block_force_confirm(timer_chain_tuple);
         let force_confirm_height = self.arena[force_confirm].height;
         // This may happen if we are forced to generate at a position choosing
         // incorrect parent. We should return false here.
@@ -1491,9 +1481,6 @@ impl ConsensusGraphInner {
             weight_tuple,
             timer_chain_tuple,
             difficulty,
-            self.data_man
-                .pos_reference_by_hash(&self.arena[me].hash)
-                .expect("header exist"),
         )
     }
 
@@ -1667,14 +1654,13 @@ impl ConsensusGraphInner {
             };
         self.compute_force_confirm(
             timer_chain_choice,
-            &self.best_pos_pivot_decision,
+            &self.best_pivot_decision,
         )
     }
 
     fn compute_block_force_confirm(
         &self,
         timer_chain_tuple: &(u64, HashMap<usize, u64>, Vec<usize>, Vec<usize>),
-        pos_reference: Option<PosBlockId>,
     ) -> usize {
         let (fork_at, _, extra_lca, tmp_chain) = timer_chain_tuple;
         let fork_end_index =
@@ -1689,48 +1675,13 @@ impl ConsensusGraphInner {
         } else {
             self.cur_era_genesis_block_arena_index
         };
-        match pos_reference {
-            None => timer_chain_choice,
-            Some(pos_reference) => {
-                let pos_pivot_decision = self
-                    .pos_verifier
-                    .get_pivot_decision(&pos_reference)
-                    .expect("pos_reference checked");
-                self.compute_force_confirm(
-                    timer_chain_choice,
-                    &(
-                        pos_pivot_decision,
-                        self.data_man
-                            .block_height_by_hash(&pos_pivot_decision)
-                            .expect("pos pivot decision checked"),
-                    ),
-                )
-            }
-        }
+        timer_chain_choice
     }
 
     fn compute_force_confirm(
-        &self, timer_chain_choice: usize, pos_pivot_decision: &(H256, u64),
+        &self, timer_chain_choice: usize, _pos_pivot_decision: &(H256, u64),
     ) -> usize {
-        if let Some(arena_index) =
-            self.hash_to_arena_indices.get(&pos_pivot_decision.0)
-        {
-            if self.arena[timer_chain_choice].height > pos_pivot_decision.1
-                && self.lca(timer_chain_choice, *arena_index) == *arena_index
-            {
-                // timer chain force confirm is newer and following pos
-                // reference.
-                timer_chain_choice
-            } else {
-                // timer chain force confirm should be overwritten by a conflict
-                // pos reference.
-                *arena_index
-            }
-        } else {
-            // If pos_pivot_decision is before checkpoint, we just think it's on
-            // the pivot chain.
-            timer_chain_choice
-        }
+        timer_chain_choice
     }
 
     fn insert(&mut self, block_header: &BlockHeader) -> (usize, usize) {
@@ -3772,152 +3723,13 @@ impl ConsensusGraphInner {
         Some(subtree)
     }
 
-    pub fn get_next_pivot_decision(
-        &self, parent_decision_hash: &H256, confirmed_height: u64,
-    ) -> Option<(u64, H256)> {
-        let r = match self.hash_to_arena_indices.get(parent_decision_hash) {
-            None => {
-                // parent_decision is before the current checkpoint, so we just
-                // choose the latest block as a new pivot
-                // decision.
-                let new_decision_height = (confirmed_height.saturating_sub(
-                    self.inner_conf
-                        .pos_pivot_decision_defer_epoch_count(confirmed_height),
-                )) / POS_TERM_EPOCHS
-                    * POS_TERM_EPOCHS;
-                if new_decision_height <= self.cur_era_genesis_height {
-                    None
-                } else {
-                    let new_decision_arena_index =
-                        self.get_pivot_block_arena_index(new_decision_height);
-                    Some((
-                        self.arena[new_decision_arena_index].height,
-                        self.arena[new_decision_arena_index].hash,
-                    ))
-                }
-            }
-            Some(parent_decision) => {
-                let parent_decision_height =
-                    self.arena[*parent_decision].height;
-                assert_eq!(parent_decision_height % POS_TERM_EPOCHS, 0);
-                // `parent` should be on the pivot chain.
-                if self.get_pivot_block_arena_index(parent_decision_height)
-                    == *parent_decision
-                {
-                    // TODO(lpl): Use confirmed epoch with a delay in
-                    // pos-finality spec.
-                    let new_decision_height =
-                        (confirmed_height.saturating_sub(
-                            self.inner_conf
-                                .pos_pivot_decision_defer_epoch_count(
-                                    confirmed_height,
-                                ),
-                        )) / POS_TERM_EPOCHS
-                            * POS_TERM_EPOCHS;
-                    if new_decision_height <= parent_decision_height {
-                        None
-                    } else {
-                        let new_decision_arena_index = self
-                            .get_pivot_block_arena_index(new_decision_height);
-                        Some((
-                            self.arena[new_decision_arena_index].height,
-                            self.arena[new_decision_arena_index].hash,
-                        ))
-                    }
-                } else {
-                    None
-                }
-            }
-        };
-        debug!(
-            "next_pivot_decision: parent={:?} return={:?}",
-            parent_decision_hash, r
-        );
-        r
-    }
 
-    pub fn validate_pivot_decision(
-        &self, ancestor_hash: &H256, me_hash: &H256,
-    ) -> bool {
-        if ancestor_hash == me_hash {
-            return true;
-        }
-        debug!(
-            "validate_pivot_decision: ancestor={:?}, me={:?}",
-            ancestor_hash, me_hash
-        );
-        match (
-            self.hash_to_arena_indices.get(ancestor_hash),
-            self.hash_to_arena_indices.get(me_hash),
-        ) {
-            (Some(ancestor), Some(me)) => {
-                if self.arena[*me].height % POS_TERM_EPOCHS != 0 {
-                    return false;
-                }
-                // Both in memory. Just use Link-Cut-Tree.
-                self.ancestor_at(*me, self.arena[*ancestor].height) == *ancestor
-            }
-            // TODO(lpl): Check if it's possible to go beyond checkpoint.
-            // TODO(lpl): If we want to check ancestor and me are both on pivot
-            // chain, we might need to always persist
-            // block_execution_result for full nodes. Or include
-            // height in the validation?
-            (_, Some(_me)) => {
-                // This should not happen after catching up for a normal node.
-                if !self.header_only {
-                    warn!(
-                        "ancestor not in consensus graph: processed={}",
-                        self.pivot_block_processed(ancestor_hash)
-                    );
-                }
-                // ancestor is before checkpoint and is on pivot chain, so me
-                // must be in the subtree.
-                true
-            }
-            (_, _) => {
-                // This should not happen after catching up for a normal node.
-                if !self.header_only {
-                    warn!("ancestor and me are both not in consensus graph, processed={} {}", self.pivot_block_processed(ancestor_hash), self.pivot_block_processed(me_hash));
-                }
-                true
-            }
-        }
-    }
 
-    /// Return error if the header does not exist or the header does not have
-    /// pos_reference or the pos_reference does not exist.
-    fn get_pos_reference_pivot_decision(
-        &self, block_hash: &H256,
-    ) -> Result<H256, String> {
-        let pos_reference = self
-            .data_man
-            .pos_reference_by_hash(block_hash)
-            .ok_or("header exist".to_string())?
-            .ok_or("pos reference checked in sync graph".to_string())?;
-        self.pos_verifier
-            .get_pivot_decision(&pos_reference)
-            .ok_or("pos validity checked in sync graph".to_string())
-    }
-
-    fn update_pos_pivot_decision(&mut self, me: usize) {
-        let h = self.arena[me].hash;
-        if let Ok(pivot_decision) = self.get_pos_reference_pivot_decision(&h) {
-            let pivot_decision_height = self
-                .data_man
-                .block_height_by_hash(&pivot_decision)
-                .expect("pos_reference checked");
-            if pivot_decision_height > self.best_pos_pivot_decision.1 {
-                self.best_pos_pivot_decision =
-                    (pivot_decision, pivot_decision_height);
-            }
-        }
-    }
 
     // TODO(lpl): Copied from `check_mining_adaptive_block`.
     /// Return possibly new parent.
     pub fn choose_correct_parent(
         &mut self, parent_arena_index: usize, referee_indices: Vec<usize>,
-        pos_reference: Option<PosBlockId>,
     ) -> usize {
         // We first compute anticone barrier for newly mined block
         let parent_anticone_opt = self.anticone_cache.get(parent_arena_index);
@@ -3985,17 +3797,15 @@ impl ConsensusGraphInner {
             parent_arena_index,
             &anticone_barrier,
             &timer_chain_tuple,
-            pos_reference,
         )
     }
 
     fn choose_correct_parent_impl(
         &mut self, parent: usize, anticone_barrier: &BitSet,
         timer_chain_tuple: &(u64, HashMap<usize, u64>, Vec<usize>, Vec<usize>),
-        pos_reference: Option<PosBlockId>,
     ) -> usize {
         let force_confirm =
-            self.compute_block_force_confirm(timer_chain_tuple, pos_reference);
+            self.compute_block_force_confirm(timer_chain_tuple);
         let force_confirm_height = self.arena[force_confirm].height;
 
         if self.ancestor_at(parent, force_confirm_height) == force_confirm {
@@ -4068,7 +3878,7 @@ impl ConsensusGraphInner {
     /// correctly for blocks before the checkpoint. If the data are not
     /// persisted, it will return `false` for blocks before the checkpoint even
     /// though they have been confirmed.
-    pub fn is_confirmed_by_pos(&self, block_hash: &H256) -> bool {
+    pub fn is_confirmed_by_pivot_decision(&self, block_hash: &H256) -> bool {
         let epoch_number = match self.get_block_epoch_number(block_hash) {
             Some(epoch_number) => epoch_number,
             None => match self
@@ -4085,22 +3895,15 @@ impl ConsensusGraphInner {
                 None => return false,
             },
         };
-        // All epochs before the confirmed epoch are regarded PoS-confirmed.
-        epoch_number <= self.best_pos_pivot_decision.1
+        epoch_number <= self.best_pivot_decision.1
     }
 
-    /// Return the latest PoS pivot decision processed in ConsensusGraph.
-    pub fn latest_epoch_confirmed_by_pos(&self) -> &(H256, u64) {
-        &self.best_pos_pivot_decision
-    }
 
-    /// Cap the confirmed height for state maintenance at the PoS
-    /// finalized height. Snapshots above the PoS finalized height
-    /// must not be pruned.
+    /// Cap the confirmed height for state maintenance.
     pub fn confirmed_height_for_state_maintenance(
         &self, confirmed_height: u64,
     ) -> u64 {
-        std::cmp::min(confirmed_height, self.best_pos_pivot_decision.1)
+        std::cmp::min(confirmed_height, self.best_pivot_decision.1)
     }
 }
 

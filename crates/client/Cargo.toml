@@ -51,11 +51,7 @@ tokio = { workspace = true, features = ["full"] }
 malloc_size_of = { workspace = true }
 random-crash = { workspace = true }
 cfx-parameters = { workspace = true }
-diem-config = { workspace = true }
-diem-crypto = { workspace = true }
-diem-types = { workspace = true }
-storage-interface = { workspace = true }
-consensus-types = { workspace = true }
+# PoS depedencies removed — agentcoin is PoW-only
 rpassword = { workspace = true }
 parity-version = { workspace = true }
 alloy-rpc-types-trace = { workspace = true }
@@ -77,6 +73,8 @@ cfxcore-types = { workspace = true }
 fallible-iterator = { workspace = true }
 chrono = { workspace = true }
 cfx-mallocator-utils = { workspace = true }
+libc = { workspace = true }
+
 
 [dev-dependencies]
 criterion = { workspace = true }
@@ -91,6 +89,3 @@ testonly_code = []
 u64_mpt_db_key = ["cfx-storage/u64_mpt_db_key"]
 jemalloc-prof = ["cfx-mallocator-utils/jemalloc", "cfx-mallocator-utils/jemalloc-prof"]
 
-[[bench]]
-name = "benchmark"
-harness = false

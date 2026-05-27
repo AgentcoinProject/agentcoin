@@ -15,10 +15,14 @@ use crate::{
     ConsensusGraph, NodeType,
 };
 use cfx_types::H256;
+use log::info;
 use malloc_size_of_derive::MallocSizeOf as DeriveMallocSizeOf;
 use network::{NetworkService, ProtocolId};
 use primitives::{transaction::SignedTransaction, Block};
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::Instant,
+};
 
 #[derive(DeriveMallocSizeOf)]
 pub struct SynchronizationService {
@@ -61,6 +65,10 @@ impl SynchronizationService {
         self.protocol_handler.catch_up_mode()
     }
 
+    pub fn is_dev_mode(&self) -> bool {
+        self.protocol_handler.protocol_config.dev_mode
+    }
+
     pub fn get_synchronization_graph(&self) -> SharedSynchronizationGraph {
         self.protocol_handler.get_synchronization_graph()
     }
@@ -97,10 +105,51 @@ impl SynchronizationService {
         )?
     }
 
+    fn broadcast_block_hashes(&self, hashes: Vec<H256>) -> Result<(), Error> {
+        self.network.with_context(
+            self.protocol_handler.clone(),
+            self.protocol,
+            |io| self.protocol_handler.broadcast_block_hashes(io, hashes),
+        )?
+    }
+
     pub fn on_mined_block(&self, block: Block) -> Result<(), Error> {
         let hash = block.hash();
+        let t0 = Instant::now();
+
+        // Step 1: Broadcast block hash to peers IMMEDIATELY, before insertion.
+        // This gives all peers an instant notification (~32 bytes) without
+        // waiting for block execution (which can take 6ms avg, up to 222ms).
+        // The hash broadcast bypasses the bandwidth ceiling.
+        if let Err(e) = self.broadcast_block_hashes(vec![hash]) {
+            debug!("Pre-insert block hash broadcast failed: {:?}", e);
+        }
+        let t_hash = Instant::now();
+
+        // Step 2: Insert block header + body into sync graph.
+        // This includes storing header (fast) + body (fast) + enqueuing
+        // epoch execution (async, but may block briefly on consensus lock).
         self.protocol_handler.on_mined_block(block);
-        self.relay_blocks(vec![hash])
+        let t_insert = Instant::now();
+
+        // Step 3: Relay compact blocks to peers (bandwidth-gated).
+        // The hash was already sent in Step 1; relay_blocks will send it
+        // again (duplicate, harmless). The main purpose now is to send
+        // the compact block body now that the block is in the graph.
+        self.relay_blocks(vec![hash])?;
+        let t_relay = Instant::now();
+
+        let hash_dur = t_hash.duration_since(t0);
+        let insert_dur = t_insert.duration_since(t_hash);
+        let relay_dur = t_relay.duration_since(t_insert);
+        let total_dur = t_relay.duration_since(t0);
+
+        info!(
+            "Block mining relay timing: hash={:?} hash_to_first_peer={:?} insert={:?} relay={:?} total={:?}",
+            hash, hash_dur, insert_dur, relay_dur, total_dur
+        );
+
+        Ok(())
     }
 
     pub fn expire_block_gc(&self, timeout: u64) {

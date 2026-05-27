@@ -35,7 +35,6 @@ use cfx_parameters::light::{
     CATCH_UP_EPOCH_LAG_THRESHOLD, CLEANUP_PERIOD, HEARTBEAT_PERIOD, SYNC_PERIOD,
 };
 use cfx_types::H256;
-use diem_types::validator_config::{ConsensusPublicKey, ConsensusVRFPublicKey};
 use network::{
     node_table::NodeId, service::ProtocolVersion, NetworkContext,
     NetworkProtocolHandler,
@@ -979,7 +978,6 @@ impl NetworkProtocolHandler for Handler {
     fn on_peer_connected(
         &self, io: &dyn NetworkContext, node_id: &NodeId,
         peer_protocol_version: ProtocolVersion,
-        _pos_public_key: Option<(ConsensusPublicKey, ConsensusVRFPublicKey)>,
     ) {
         debug!("on_peer_connected: peer={:?}", node_id);
 

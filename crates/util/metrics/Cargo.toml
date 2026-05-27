@@ -24,6 +24,3 @@ criterion = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 
-[[bench]]
-name = "benchmark"
-harness = false

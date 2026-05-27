@@ -11,7 +11,6 @@ use cfx_rpc_cfx_api::{
 };
 use cfx_rpc_cfx_types::{
     address::check_rpc_address_network,
-    pos::{Block as PosBlock, PoSEpochReward},
     receipt::Receipt as RpcReceipt,
     Account as RpcAccount, AccountPendingInfo, AccountPendingTransactions,
     BlameInfo, Block as RpcBlock, Block, BlockHashOrEpochNumber, Bytes,
@@ -41,9 +40,7 @@ use cfxcore::{
     ConsensusGraph, LightQueryService, SharedConsensusGraph,
 };
 use cfxcore_accounts::AccountProvider;
-use diem_types::{
-    account_address::AccountAddress, transaction::TransactionPayload,
-};
+
 use futures::future;
 use jsonrpsee::{core::RpcResult, types::ErrorObjectOwned};
 use log::{debug, info};
@@ -1352,11 +1349,7 @@ impl CfxRpcServer for LightCfxHandler {
         return Err(not_supported());
     }
 
-    async fn get_pos_reward_by_epoch(
-        &self, _epoch: EpochNumber,
-    ) -> RpcResult<Option<PoSEpochReward>> {
-        return Err(not_supported());
-    }
+
 
     async fn get_vote_params(
         &self, _epoch_number: Option<EpochNumber>,
@@ -1369,6 +1362,12 @@ impl CfxRpcServer for LightCfxHandler {
         &self, _block_number: U64, _include_txs: bool,
     ) -> RpcResult<Option<Block>> {
         return Err(not_supported());
+    }
+
+    async fn get_pos_reward_by_epoch(
+        &self, _epoch: EpochNumber,
+    ) -> RpcResult<Option<PoSEconomics>> {
+        Ok(None)
     }
 }
 
@@ -1468,7 +1467,6 @@ impl TestRpcServer for LightTestHandler {
     fn generate_fixed_block(
         &self, _parent: H256, _referee: Vec<H256>, _num_txs: usize,
         _adaptive: bool, _difficulty: Option<u64>,
-        _pos_reference: Option<H256>,
     ) -> RpcResult<H256> {
         return Err(not_supported());
     }
@@ -1571,63 +1569,7 @@ impl TestRpcServer for LightTestHandler {
 
     fn save_node_db(&self) -> RpcResult<()> { return Err(not_supported()); }
 
-    fn pos_register(
-        &self, voting_power: U64, version: Option<u8>,
-    ) -> RpcResult<(Bytes, AccountAddress)> {
-        self.test_impl.pos_register(voting_power, version)
-    }
 
-    fn pos_update_voting_power(
-        &self, pos_account: AccountAddress, increased_voting_power: U64,
-    ) -> RpcResult<()> {
-        self.test_impl
-            .pos_update_voting_power(pos_account, increased_voting_power)
-    }
-
-    fn pos_stop_election(&self) -> RpcResult<Option<u64>> {
-        self.test_impl.pos_stop_election()
-    }
-
-    fn pos_start_voting(&self, initialize: bool) -> RpcResult<()> {
-        self.test_impl.pos_start_voting(initialize)
-    }
-
-    fn pos_stop_voting(&self) -> RpcResult<()> {
-        self.test_impl.pos_stop_voting()
-    }
-
-    fn pos_voting_status(&self) -> RpcResult<bool> {
-        self.test_impl.pos_voting_status()
-    }
-
-    fn pos_start(&self) -> RpcResult<()> { self.test_impl.pos_start() }
-
-    fn pos_force_vote_proposal(&self, block_id: H256) -> RpcResult<()> {
-        self.test_impl.pos_force_vote_proposal(block_id)
-    }
-
-    fn pos_force_propose(
-        &self, round: U64, parent_block_id: H256,
-        payload: Vec<TransactionPayload>,
-    ) -> RpcResult<()> {
-        self.test_impl
-            .pos_force_propose(round, parent_block_id, payload)
-    }
-
-    fn pos_trigger_timeout(&self, timeout_type: String) -> RpcResult<()> {
-        self.test_impl.pos_trigger_timeout(timeout_type)
-    }
-
-    fn pos_force_sign_pivot_decision(
-        &self, block_hash: H256, height: U64,
-    ) -> RpcResult<()> {
-        self.test_impl
-            .pos_force_sign_pivot_decision(block_hash, height)
-    }
-
-    fn pos_get_chosen_proposal(&self) -> RpcResult<Option<PosBlock>> {
-        self.test_impl.pos_get_chosen_proposal()
-    }
 }
 
 pub struct LightDebugHandler {

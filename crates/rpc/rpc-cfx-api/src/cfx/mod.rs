@@ -3,7 +3,7 @@
 // See http://www.gnu.org/licenses/
 
 use cfx_rpc_cfx_types::{
-    pos::PoSEpochReward, Account as RpcAccount, Block, BlockHashOrEpochNumber,
+    Account as RpcAccount, Block, BlockHashOrEpochNumber,
     Bytes, CfxFeeHistory, CfxRpcLogFilter,
     CheckBalanceAgainstTransactionResponse, EpochNumber,
     EstimateGasAndCollateralResponse, Log as RpcLog, PoSEconomics,
@@ -286,7 +286,7 @@ pub trait CfxRpc {
     #[method(name = "getPoSRewardByEpoch")]
     async fn get_pos_reward_by_epoch(
         &self, epoch: EpochNumber,
-    ) -> JsonRpcResult<Option<PoSEpochReward>>;
+    ) -> JsonRpcResult<Option<cfx_rpc_cfx_types::PoSEconomics>>;
 
     #[method(name = "getParamsFromVote")]
     async fn get_vote_params(

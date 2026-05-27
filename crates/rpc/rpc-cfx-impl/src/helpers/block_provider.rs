@@ -224,7 +224,7 @@ pub fn build_block(
             .map(Into::into)
             .collect(),
         size: Some(b.size().into()),
-        pos_reference: b.block_header.pos_reference().clone(),
+
     })
 }
 
@@ -268,7 +268,7 @@ pub fn build_header(
         pow_quality: h
             .pow_hash
             .map(|pow_hash| pow::pow_hash_to_quality(&pow_hash, &h.nonce())),
-        pos_reference: *h.pos_reference(),
+
         custom: h.custom().clone().into_iter().map(Into::into).collect(),
     })
 }

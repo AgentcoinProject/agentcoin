@@ -46,7 +46,6 @@ pub struct VerificationConfig {
     pub transaction_epoch_bound: u64,
     pub max_nonce: Option<U256>,
     machine: Arc<Machine>,
-    pos_enable_height: u64,
 }
 
 /// Create an MPT from the ordered list of block transactions.
@@ -225,7 +224,7 @@ impl VerificationConfig {
     pub fn new(
         test_mode: bool, referee_bound: usize, max_block_size_in_bytes: usize,
         transaction_epoch_bound: u64, tx_pool_nonce_bits: usize,
-        pos_enable_height: u64, machine: Arc<Machine>,
+        machine: Arc<Machine>,
     ) -> Self {
         let max_nonce = if tx_pool_nonce_bits < 256 {
             Some((U256::one() << tx_pool_nonce_bits) - 1)
@@ -238,7 +237,6 @@ impl VerificationConfig {
             max_block_size_in_bytes,
             transaction_epoch_bound,
             machine,
-            pos_enable_height,
             max_nonce,
         }
     }
@@ -330,10 +328,6 @@ impl VerificationConfig {
         Ok(())
     }
 
-    fn is_pos_enabled_at_height(&self, height: u64) -> bool {
-        height >= self.pos_enable_height
-    }
-
     /// Check basic header parameters.
     /// This does not require header to be graph or parental tree ready.
     #[inline]
@@ -350,16 +344,6 @@ impl VerificationConfig {
                     found: custom_len,
                 },
             )));
-        }
-
-        if self.is_pos_enabled_at_height(header.height()) {
-            if header.pos_reference().is_none() {
-                bail!(BlockError::MissingPosReference);
-            }
-        } else {
-            if header.pos_reference().is_some() {
-                bail!(BlockError::UnexpectedPosReference);
-            }
         }
 
         if header.height() >= self.machine.params().transition_heights.cip1559 {

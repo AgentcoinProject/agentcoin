@@ -17,11 +17,3 @@ rand = "0.8.0" # TODO: use workspace
 criterion = { workspace = true }
 static_assertions = { workspace = true }
 rand_xorshift = "0.3"
-
-[[bench]]
-name = "bench"
-harness = false
-
-[[bench]]
-name = "basic"
-harness = false

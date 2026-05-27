@@ -13,7 +13,7 @@ pub use cfx::{
 };
 pub use eth::{
     RpcModuleBuilder, RpcModuleSelection, RpcServerConfig,
-    TransportRpcModuleConfig,
+    TransportRpcModuleConfig, TransportRpcModules,
 };
 
 use std::net::SocketAddr;

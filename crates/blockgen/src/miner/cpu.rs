@@ -79,7 +79,7 @@ impl CpuMiner {
         use TryRecvError::*;
 
         let bg = &self.bg;
-        let bg_pow = PowComputer::new(bg.pow_config.use_octopus());
+        let bg_pow = PowComputer::new(bg.pow_config.use_octopus(), bg.pow_config.node_instance_id);
         let mut maybe_problem = None;
 
         while bg.is_running() {

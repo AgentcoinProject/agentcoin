@@ -119,8 +119,20 @@ impl Handleable for GetBlockTxnResponse {
                 }
                 None => {
                     warn!(
-                        "Get blocktxn, but misses compact block, hash={}",
+                        "Get blocktxn, but compact block evicted from cache, requesting full block, hash={}",
                         resp_hash
+                    );
+                    // Compact block was evicted from cache before response arrived.
+                    // Fall back to requesting the full block.
+                    let missing_blocks = vec![resp_hash];
+                    let chosen_peer = None; // Let peer filter choose
+                    ctx.manager.request_manager.request_blocks(
+                        ctx.io,
+                        chosen_peer,
+                        missing_blocks,
+                        false, // with_public
+                        None,  // delay
+                        None,  // preferred_node_type
                     );
                 }
             }

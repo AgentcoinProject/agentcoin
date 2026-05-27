@@ -27,7 +27,6 @@ use cfx_parameters::{
 use cfx_rpc_cfx_api::{CfxDebugRpcServer, CfxRpcServer};
 use cfx_rpc_cfx_types::{
     address::{check_rpc_address_network, check_two_rpc_address_network_match},
-    pos::PoSEpochReward,
     receipt::Receipt as RpcReceipt,
     transaction::PackedOrExecuted,
     Account as RpcAccount, AccountPendingInfo, AccountPendingTransactions,
@@ -64,7 +63,7 @@ use cfx_vm_types::Error as VmError;
 use cfxcore::{
     block_data_manager::BlockDataManager,
     consensus::{
-        pos_handler::PosVerifier, MaybeExecutedTxExtraInfo, TransactionInfo,
+        MaybeExecutedTxExtraInfo, TransactionInfo,
     },
     consensus_parameters::DEFERRED_STATE_EPOCH_COUNT,
     errors::{
@@ -75,7 +74,6 @@ use cfxcore::{
 };
 use cfxcore_accounts::AccountProvider;
 use cfxkey::Password;
-use diem_crypto::hash::HashValue;
 use jsonrpsee::{core::RpcResult, types::ErrorObjectOwned};
 use log::{debug, info, trace, warn};
 use num_bigint::{BigInt, ToBigInt};
@@ -86,11 +84,8 @@ use primitives::{
     VoteStakeInfo,
 };
 use rustc_hex::ToHex;
-use storage_interface::DBReaderForPoW;
-
 use crate::{
     eth_data_hash, helpers::build_block,
-    pos_handler::convert_to_pos_epoch_reward,
 };
 
 fn into_rpc_err<E>(e: E) -> ErrorObjectOwned
@@ -116,7 +111,6 @@ pub struct CfxHandler {
     pub accounts: Arc<AccountProvider>,
     pub data_man: Arc<BlockDataManager>,
     pub network_type: Network,
-    pub pos_handler: Arc<PosVerifier>,
     block_gen: BlockGeneratorTestApi,
 }
 
@@ -124,7 +118,7 @@ impl CfxHandler {
     pub fn new(
         config: RpcImplConfiguration, consensus: SharedConsensusGraph,
         sync: SharedSynchronizationService, tx_pool: SharedTransactionPool,
-        accounts: Arc<AccountProvider>, pos_handler: Arc<PosVerifier>,
+        accounts: Arc<AccountProvider>,
         block_gen: BlockGeneratorTestApi,
     ) -> Self {
         let data_man = consensus.data_manager().clone();
@@ -137,7 +131,6 @@ impl CfxHandler {
             accounts,
             data_man,
             network_type,
-            pos_handler,
             block_gen,
         }
     }
@@ -1769,77 +1762,9 @@ impl CfxRpcServer for CfxHandler {
     }
 
     async fn get_pos_reward_by_epoch(
-        &self, epoch: EpochNumber,
-    ) -> RpcResult<Option<PoSEpochReward>> {
-        let maybe_block = {
-            let consensus_graph = self.consensus_graph();
-            let inner = &*consensus_graph.inner.read();
-            let epoch_height = match consensus_graph
-                .get_height_from_epoch_number(epoch.into())
-                .ok()
-            {
-                None => return Ok(None),
-                Some(v) => v,
-            };
-            let pivot_hash =
-                match inner.get_pivot_hash_from_epoch_number(epoch_height).ok()
-                {
-                    None => return Ok(None),
-                    Some(v) => v,
-                };
-            self.data_man.block_by_hash(&pivot_hash, false)
-        };
-
-        if maybe_block.is_none() {
-            return Ok(None);
-        }
-        let block = maybe_block.unwrap();
-        if block.block_header.pos_reference().is_none() {
-            return Ok(None);
-        }
-        match self
-            .data_man
-            .block_by_hash(block.block_header.parent_hash(), false)
-        {
-            None => Ok(None),
-            Some(parent_block) => {
-                if parent_block.block_header.pos_reference().is_none() {
-                    return Ok(None);
-                }
-                let block_pos_ref = block.block_header.pos_reference().unwrap();
-                let parent_pos_ref =
-                    parent_block.block_header.pos_reference().unwrap();
-
-                if block_pos_ref == parent_pos_ref {
-                    return Ok(None);
-                }
-
-                let hash = HashValue::from_slice(parent_pos_ref.as_bytes())
-                    .map_err(|_| internal_error())?;
-                let pos_block = self
-                    .pos_handler
-                    .pos_ledger_db()
-                    .get_committed_block_by_hash(&hash)
-                    .map_err(|_| internal_error())?;
-                let maybe_epoch_rewards =
-                    self.data_man.pos_reward_by_pos_epoch(pos_block.epoch);
-                if maybe_epoch_rewards.is_none() {
-                    return Ok(None);
-                }
-                let epoch_rewards = maybe_epoch_rewards.unwrap();
-                if epoch_rewards.execution_epoch_hash
-                    != block.block_header.hash()
-                {
-                    return Ok(None);
-                }
-                let reward_info: PoSEpochReward = convert_to_pos_epoch_reward(
-                    epoch_rewards,
-                    self.network_type,
-                )
-                .map_err(|_| internal_error())?;
-                Ok(Some(reward_info))
-            }
-        }
+        &self, _epoch: EpochNumber,
+    ) -> RpcResult<Option<cfx_rpc_cfx_types::PoSEconomics>> {
+        Ok(None)
     }
 
     async fn get_vote_params(

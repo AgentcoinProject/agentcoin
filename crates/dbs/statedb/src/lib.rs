@@ -16,8 +16,7 @@ use primitives::StorageValue;
 
 use cfx_db_errors::statedb as error;
 
-#[cfg(test)]
-mod tests;
+
 
 pub use self::{
     error::{Error, Result},

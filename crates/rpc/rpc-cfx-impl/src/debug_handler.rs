@@ -20,8 +20,7 @@ use cfx_rpc_utils::error::jsonrpsee_error_helpers::{
 use cfx_types::{Space, H256, U64};
 use cfx_util_macros::bail;
 use cfxcore::{
-    block_data_manager::BlockExecutionResult,
-    consensus::pos_handler::PosVerifier, state_exposer::STATE_EXPOSER,
+    block_data_manager::BlockExecutionResult, state_exposer::STATE_EXPOSER,
     SharedConsensusGraph, SharedSynchronizationService, SharedTransactionPool,
 };
 use cfxcore_accounts::AccountProvider;
@@ -52,7 +51,7 @@ impl DebugHandler {
     pub fn new(
         tx_pool: SharedTransactionPool, consensus: SharedConsensusGraph,
         sync: SharedSynchronizationService, network: Arc<NetworkService>,
-        accounts: Arc<AccountProvider>, pos_verifier: Arc<PosVerifier>,
+        accounts: Arc<AccountProvider>,
         exit: Arc<(Mutex<bool>, Condvar)>,
     ) -> Self {
         let common = CommonRpcImpl::new(
@@ -61,7 +60,6 @@ impl DebugHandler {
             network,
             tx_pool,
             accounts,
-            pos_verifier,
         );
         DebugHandler { common, sync }
     }

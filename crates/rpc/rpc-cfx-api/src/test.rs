@@ -2,11 +2,8 @@
 // Conflux is free software and distributed under GNU General Public License.
 // See http://www.gnu.org/licenses/
 
-use cfx_rpc_cfx_types::{pos::Block as PosBlock, BlameInfo, Block, Bytes};
-use cfx_types::{H256, U256, U64};
-use diem_types::{
-    account_address::AccountAddress, transaction::TransactionPayload,
-};
+use cfx_rpc_cfx_types::{BlameInfo, Block, Bytes};
+use cfx_types::{H256, U256};
 use jsonrpsee::{core::RpcResult, proc_macros::rpc};
 use network::{node_table::NodeId, PeerInfo};
 use std::net::SocketAddr;
@@ -28,7 +25,7 @@ pub trait TestRpc {
     #[method(name = "generateFixedBlock")]
     fn generate_fixed_block(
         &self, parent_hash: H256, referee: Vec<H256>, num_txs: usize,
-        adaptive: bool, difficulty: Option<u64>, pos_reference: Option<H256>,
+        adaptive: bool, difficulty: Option<u64>,
     ) -> RpcResult<H256>;
 
     #[method(name = "addNode")]
@@ -112,49 +109,4 @@ pub trait TestRpc {
 
     #[method(name = "saveNodeDb")]
     fn save_node_db(&self) -> RpcResult<()>;
-
-    #[method(name = "posRegister")]
-    fn pos_register(
-        &self, voting_power: U64, version: Option<u8>,
-    ) -> RpcResult<(Bytes, AccountAddress)>;
-
-    #[method(name = "posUpdateVotingPower")]
-    fn pos_update_voting_power(
-        &self, pos_account: AccountAddress, increased_voting_power: U64,
-    ) -> RpcResult<()>;
-
-    #[method(name = "posStopElection")]
-    fn pos_stop_election(&self) -> RpcResult<Option<u64>>;
-
-    #[method(name = "posStartVoting")]
-    fn pos_start_voting(&self, initialize: bool) -> RpcResult<()>;
-
-    #[method(name = "posStopVoting")]
-    fn pos_stop_voting(&self) -> RpcResult<()>;
-
-    #[method(name = "posVotingStatus")]
-    fn pos_voting_status(&self) -> RpcResult<bool>;
-
-    #[method(name = "posStart")]
-    fn pos_start(&self) -> RpcResult<()>;
-
-    #[method(name = "posForceVoteProposal")]
-    fn pos_force_vote_proposal(&self, block_id: H256) -> RpcResult<()>;
-
-    #[method(name = "posForcePropose")]
-    fn pos_force_propose(
-        &self, round: U64, parent_block_id: H256,
-        payload: Vec<TransactionPayload>,
-    ) -> RpcResult<()>;
-
-    #[method(name = "posTriggerTimeout")]
-    fn pos_trigger_timeout(&self, timeout_type: String) -> RpcResult<()>;
-
-    #[method(name = "posForceSignPivotDecision")]
-    fn pos_force_sign_pivot_decision(
-        &self, block_hash: H256, height: U64,
-    ) -> RpcResult<()>;
-
-    #[method(name = "posGetChosenProposal")]
-    fn pos_get_chosen_proposal(&self) -> RpcResult<Option<PosBlock>>;
 }

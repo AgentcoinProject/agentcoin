@@ -7,18 +7,15 @@ use std::{net::SocketAddr, sync::Arc};
 use blockgen::BlockGeneratorTestApi;
 use cfx_rpc_cfx_api::TestRpcServer;
 use cfx_rpc_cfx_types::{
-    blame_info::BlameInfo, block::Block, pos::Block as PosBlock, Bytes,
+    blame_info::BlameInfo, block::Block, Bytes,
 };
 use cfx_rpc_utils::error::jsonrpsee_error_helpers::internal_error_with_data;
-use cfx_types::{H256, U256, U64};
+use cfx_types::{H256, U256};
 use cfxcore::{
-    consensus::pos_handler::PosVerifier, SharedConsensusGraph,
+    SharedConsensusGraph,
     SharedSynchronizationService, SharedTransactionPool,
 };
 use cfxcore_accounts::AccountProvider;
-use diem_types::{
-    account_address::AccountAddress, transaction::TransactionPayload,
-};
 use jsonrpsee::{
     core::RpcResult,
     types::{
@@ -47,7 +44,7 @@ pub struct TestHandler {
 impl TestHandler {
     pub fn new(
         exit: Arc<(Mutex<bool>, Condvar)>, consensus: SharedConsensusGraph,
-        network: Arc<NetworkService>, pos_handler: Arc<PosVerifier>,
+        network: Arc<NetworkService>,
         tx_pool: SharedTransactionPool, accounts: Arc<AccountProvider>,
         block_gen: BlockGeneratorTestApi,
         maybe_txgen: Option<Arc<TransactionGenerator>>,
@@ -60,7 +57,6 @@ impl TestHandler {
             network,
             tx_pool,
             accounts,
-            pos_handler,
         );
         TestHandler {
             common,
@@ -140,11 +136,11 @@ impl TestRpcServer for TestHandler {
 
     fn generate_fixed_block(
         &self, parent_hash: H256, referee: Vec<H256>, num_txs: usize,
-        adaptive: bool, difficulty: Option<u64>, pos_reference: Option<H256>,
+        adaptive: bool, difficulty: Option<u64>,
     ) -> RpcResult<H256> {
         info!(
-            "RPC Request: generate_fixed_block({:?}, {:?}, {:?}, {:?}, {:?})",
-            parent_hash, referee, num_txs, difficulty, pos_reference,
+            "RPC Request: generate_fixed_block({:?}, {:?}, {:?}, {:?})",
+            parent_hash, referee, num_txs, difficulty,
         );
         self.block_gen
             .generate_fixed_block(
@@ -153,7 +149,6 @@ impl TestRpcServer for TestHandler {
                 num_txs,
                 difficulty.unwrap_or(0),
                 adaptive,
-                pos_reference,
             )
             .map_err(internal_error_with_data)
     }
@@ -376,60 +371,4 @@ impl TestRpcServer for TestHandler {
     }
 
     fn save_node_db(&self) -> RpcResult<()> { self.common.save_node_db() }
-
-    fn pos_register(
-        &self, voting_power: U64, version: Option<u8>,
-    ) -> RpcResult<(Bytes, AccountAddress)> {
-        self.common.pos_register(voting_power, version)
-    }
-
-    fn pos_update_voting_power(
-        &self, pos_account: AccountAddress, increased_voting_power: U64,
-    ) -> RpcResult<()> {
-        self.common
-            .pos_update_voting_power(pos_account, increased_voting_power)
-    }
-
-    fn pos_stop_election(&self) -> RpcResult<Option<u64>> {
-        self.common.pos_stop_election()
-    }
-
-    fn pos_start_voting(&self, initialize: bool) -> RpcResult<()> {
-        self.common.pos_start_voting(initialize)
-    }
-
-    fn pos_stop_voting(&self) -> RpcResult<()> { self.common.pos_stop_voting() }
-
-    fn pos_voting_status(&self) -> RpcResult<bool> {
-        self.common.pos_voting_status()
-    }
-
-    fn pos_start(&self) -> RpcResult<()> { self.common.pos_start() }
-
-    fn pos_force_vote_proposal(&self, block_id: H256) -> RpcResult<()> {
-        self.common.pos_force_vote_proposal(block_id)
-    }
-
-    fn pos_force_propose(
-        &self, round: U64, parent_block_id: H256,
-        payload: Vec<TransactionPayload>,
-    ) -> RpcResult<()> {
-        self.common
-            .pos_force_propose(round, parent_block_id, payload)
-    }
-
-    fn pos_trigger_timeout(&self, timeout_type: String) -> RpcResult<()> {
-        self.common.pos_trigger_timeout(timeout_type)
-    }
-
-    fn pos_force_sign_pivot_decision(
-        &self, block_hash: H256, height: U64,
-    ) -> RpcResult<()> {
-        self.common
-            .pos_force_sign_pivot_decision(block_hash, height)
-    }
-
-    fn pos_get_chosen_proposal(&self) -> RpcResult<Option<PosBlock>> {
-        self.common.pos_get_chosen_proposal()
-    }
 }

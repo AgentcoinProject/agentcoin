@@ -72,30 +72,15 @@ unexpected = { workspace = true }
 strum = { workspace = true }
 strum_macros = { workspace = true }
 smart-default = { workspace = true }
-bls-signatures = { workspace = true }
 tiny-keccak = { workspace = true, features = ["keccak"] }
-bcs = { workspace = true }
 async-trait = { workspace = true }
 num-derive = { workspace = true }
 thiserror = { workspace = true }
 mirai-annotations = { workspace = true, default-features = false }
 bounded-executor = { workspace = true }
-diem-config = { workspace = true }
-diem-crypto = { workspace = true }
-diem-logger = { workspace = true }
-diem-types = { workspace = true }
-executor-types = { workspace = true }
-executor = { workspace = true }
-consensus-types = { workspace = true }
-safety-rules = { workspace = true }
-pos-ledger-db = { workspace = true }
-cached-pos-ledger-db = { workspace = true }
-schemadb = { workspace = true }
-storage-interface = { workspace = true }
 fail = { workspace = true }
 anyhow = { workspace = true }
 once_cell = { workspace = true }
-move-core-types = { workspace = true }
 pow-types = { workspace = true }
 proptest = { workspace = true, optional = true }
 proptest-derive = { workspace = true, optional = true }
@@ -119,7 +104,6 @@ cfx-vm-types = { workspace = true, features = ["testonly_code"] }
 proptest = { workspace = true }
 proptest-derive = { workspace = true }
 tempfile = { workspace = true }
-consensus-types = { workspace = true, features = ["fuzzing"] }
 
 [features]
 default = []

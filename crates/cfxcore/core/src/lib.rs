@@ -22,7 +22,6 @@ pub mod db;
 pub mod errors;
 pub mod genesis_block;
 pub mod light_protocol;
-pub mod pos;
 pub mod statistics;
 pub mod sync;
 pub mod transaction_pool;

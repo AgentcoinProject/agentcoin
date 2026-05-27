@@ -4,15 +4,15 @@ use cfx_parameters::{
 };
 use cfx_types::{Address, SpaceMap, H256, U256};
 use cfxcore::{
-    consensus::{consensus_inner::StateBlameInfo, pos_handler::PosVerifier},
+    consensus::consensus_inner::StateBlameInfo,
     verification::compute_transaction_root,
     ConsensusGraph, SharedSynchronizationGraph, SharedTransactionPool,
 };
 use lazy_static::lazy_static;
 use log::{debug, trace};
 use metrics::{Gauge, GaugeUsize};
-use primitives::{pos::PosBlockId, *};
-use std::{cmp::max, collections::HashSet, sync::Arc, time};
+use primitives::*;
+use std::{cmp::max, collections::HashSet, sync::Arc, thread, time::{self, Duration}};
 use time::{SystemTime, UNIX_EPOCH};
 use txgen::SharedTransactionGenerator;
 
@@ -26,7 +26,6 @@ pub struct BlockAssembler {
     graph: SharedSynchronizationGraph,
     txpool: SharedTransactionPool,
     maybe_txgen: Option<SharedTransactionGenerator>,
-    pos_verifier: Arc<PosVerifier>,
     mining_author: Address,
     max_consensus_block_size_in_bytes: usize,
 }
@@ -35,7 +34,7 @@ impl BlockAssembler {
     pub fn new(
         graph: SharedSynchronizationGraph, txpool: SharedTransactionPool,
         maybe_txgen: Option<SharedTransactionGenerator>,
-        mining_author: Address, pos_verifier: Arc<PosVerifier>,
+        mining_author: Address,
     ) -> Self {
         let max_consensus_block_size_in_bytes =
             graph.verification_config.max_block_size_in_bytes;
@@ -43,7 +42,6 @@ impl BlockAssembler {
             graph,
             txpool,
             maybe_txgen,
-            pos_verifier,
             mining_author,
             max_consensus_block_size_in_bytes,
         }
@@ -62,7 +60,7 @@ impl BlockAssembler {
         &self, mut parent_hash: H256, mut referees: Vec<H256>,
         mut blame_info: StateBlameInfo, block_gas_limit: U256,
         transactions: Vec<Arc<SignedTransaction>>, difficulty: u64,
-        adaptive_opt: Option<bool>, maybe_pos_reference: Option<PosBlockId>,
+        adaptive_opt: Option<bool>,
         maybe_base_price: Option<SpaceMap<U256>>,
     ) -> Block {
         trace!("{} txs packed", transactions.len());
@@ -73,7 +71,6 @@ impl BlockAssembler {
                 &mut parent_hash,
                 &mut referees,
                 &mut blame_info,
-                maybe_pos_reference,
             );
         }
         let mut consensus_inner = consensus_graph.inner.write();
@@ -92,7 +89,6 @@ impl BlockAssembler {
                 &parent_hash,
                 &referees,
                 &expected_difficulty,
-                maybe_pos_reference,
             )
         };
 
@@ -140,7 +136,7 @@ impl BlockAssembler {
             .with_nonce(U256::zero())
             .with_gas_limit(block_gas_limit)
             .with_custom(custom)
-            .with_pos_reference(maybe_pos_reference)
+
             .with_base_price(maybe_base_price)
             .build();
 
@@ -152,7 +148,6 @@ impl BlockAssembler {
     pub fn assemble_new_fixed_block(
         &self, parent_hash: H256, referee: Vec<H256>, num_txs: usize,
         difficulty: u64, adaptive: bool, block_gas_target: u64,
-        pos_reference: Option<PosBlockId>,
     ) -> Result<Block, String> {
         let consensus_graph = self.consensus_graph();
         let state_blame_info = consensus_graph
@@ -196,7 +191,7 @@ impl BlockAssembler {
             let parent_base_price = if cip1559_height == pack_height {
                 params.init_base_price()
             } else {
-                parent_block.base_price().unwrap()
+                parent_block.base_price().unwrap_or(params.init_base_price())
             };
 
             let (txs, base_price) = self.txpool.pack_transactions_1559(
@@ -218,7 +213,7 @@ impl BlockAssembler {
             transactions,
             difficulty,
             Some(adaptive),
-            pos_reference.or_else(|| self.get_pos_reference(&parent_hash)),
+
             maybe_base_price,
         ))
     }
@@ -247,25 +242,20 @@ impl BlockAssembler {
         }
         PACKED_ACCOUNT_SIZE.update(sender_accounts.len());
 
-        let state_blame_info = consensus_graph
-            .get_blame_and_deferred_state_for_generation(
-                &best_info.best_block_hash,
-            )
-            .unwrap();
+        let state_blame_info = loop {
+            match consensus_graph
+                .get_blame_and_deferred_state_for_generation(
+                    &best_info.best_block_hash,
+                ) {
+                    Ok(info) => break info,
+                    Err(_) => {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                }
+        };
 
         let best_block_hash = best_info.best_block_hash.clone();
         let mut referee = best_info.bounded_terminal_block_hashes.clone();
-        let maybe_pos_reference = if self
-            .pos_verifier
-            .is_enabled_at_height(best_info.best_epoch_number + 1)
-        {
-            // parent is in consensus, so our PoS must have processed its
-            // pos_reference, meaning this latest pos reference must
-            // be valid.
-            Some(self.pos_verifier.get_latest_pos_reference())
-        } else {
-            None
-        };
         referee.retain(|r| *r != best_block_hash);
 
         self.assemble_new_block_impl(
@@ -276,7 +266,7 @@ impl BlockAssembler {
             transactions,
             0,
             None,
-            maybe_pos_reference,
+
             maybe_base_price,
         )
     }
@@ -308,11 +298,17 @@ impl BlockAssembler {
                 additional_transactions,
             );
 
-        let mut state_blame_info = consensus_graph
-            .get_blame_and_deferred_state_for_generation(
-                &best_info.best_block_hash,
-            )
-            .unwrap();
+        let mut state_blame_info = loop {
+            match consensus_graph
+                .get_blame_and_deferred_state_for_generation(
+                    &best_info.best_block_hash,
+                ) {
+                    Ok(info) => break info,
+                    Err(_) => {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                }
+        };
 
         if let Some(x) = blame_override {
             state_blame_info.blame = x;
@@ -339,7 +335,6 @@ impl BlockAssembler {
             transactions,
             0,
             None,
-            self.get_pos_reference(&best_block_hash),
             maybe_base_price,
         )
     }
@@ -370,11 +365,17 @@ impl BlockAssembler {
                 1
             };
 
-        let state_blame_info = consensus_graph
-            .get_blame_and_deferred_state_for_generation(
-                &best_info.best_block_hash,
-            )
-            .unwrap();
+        let state_blame_info = loop {
+            match consensus_graph
+                .get_blame_and_deferred_state_for_generation(
+                    &best_info.best_block_hash,
+                ) {
+                    Ok(info) => break info,
+                    Err(_) => {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                }
+        };
 
         let best_block_hash = best_info.best_block_hash.clone();
         let mut referee = best_info.bounded_terminal_block_hashes.clone();
@@ -388,7 +389,6 @@ impl BlockAssembler {
             transactions,
             0,
             adaptive,
-            self.get_pos_reference(&best_block_hash),
             maybe_base_price,
         );
         block
@@ -428,7 +428,6 @@ impl BlockAssembler {
             transactions,
             0,
             Some(adaptive),
-            self.get_pos_reference(&parent_hash),
             maybe_base_price,
         );
         if let Some(custom) = maybe_custom {
@@ -472,7 +471,6 @@ impl BlockAssembler {
             transactions,
             0,
             Some(adaptive),
-            self.get_pos_reference(&parent_hash),
             maybe_base_price,
         );
         block.block_header.set_nonce(nonce);
@@ -482,16 +480,5 @@ impl BlockAssembler {
         Ok(block)
     }
 
-    /// Get the latest pos reference according to parent height.
-    ///
-    /// Return `None` if parent block is missing in `BlockDataManager`, but this
-    /// should not happen in the current usage.
-    fn get_pos_reference(&self, parent_hash: &H256) -> Option<PosBlockId> {
-        let height = self.graph.data_man.block_height_by_hash(parent_hash)? + 1;
-        if self.pos_verifier.is_enabled_at_height(height) {
-            Some(self.pos_verifier.get_latest_pos_reference())
-        } else {
-            None
-        }
-    }
+
 }

@@ -57,9 +57,6 @@
 mod config;
 mod header;
 mod page;
-#[cfg(test)]
-mod tests;
-
 pub use config::PivotHintConfig;
 use header::{PivotHintHeader, HEADER_LENGTH};
 use page::PivotHintPage;

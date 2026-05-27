@@ -1,12 +1,12 @@
 use super::ConsensusExecutionHandler;
-use std::{collections::BTreeSet, convert::From, sync::Arc};
+use std::{collections::BTreeSet, convert::From, sync::Arc, time::{Duration, Instant}};
 
 use alloy_rpc_types_trace::geth::GethDebugTracingOptions;
 use cfx_parameters::genesis::GENESIS_ACCOUNT_ADDRESS;
 use geth_tracer::{GethTraceWithHash, GethTracer, TxExecContext};
 use pow_types::StakingEvent;
 
-use cfx_statedb::{Error as DbErrorKind, Result as DbResult};
+use cfx_statedb::Result as DbResult;
 use cfx_types::{AddressSpaceUtil, Space, SpaceMap, H256, U256};
 use primitives::{
     receipt::BlockReceipts, AccessListItem, Action, Block, BlockNumber,
@@ -81,42 +81,49 @@ impl ConsensusExecutionHandler {
             start_block_number,
         );
 
+        let epoch_start = Instant::now();
+        let mut total_tx_count = 0usize;
+
         for (idx, block) in epoch_blocks.iter().enumerate() {
             if idx > 0 {
                 block_context.next_block(block);
             }
 
+            let block_start = Instant::now();
             self.process_block_transactions(
                 &block_context,
                 state,
                 &mut epoch_recorder,
             )?;
+            let block_tx_count = block.transactions.len();
+            total_tx_count += block_tx_count;
+            if block_tx_count > 0 {
+                debug!(
+                    "Epoch exec block: idx={} hash={:?} txs={} time={:?}",
+                    idx, block.hash(), block_tx_count,
+                    block_start.elapsed()
+                );
+            }
+        }
+
+        let epoch_dur = epoch_start.elapsed();
+        if epoch_dur > Duration::from_millis(5) {
+            info!(
+                "Epoch execution timing: blocks={} txs={} time={:?}",
+                epoch_blocks.len(), total_tx_count, epoch_dur
+            );
+        } else if total_tx_count > 0 {
+            debug!(
+                "Epoch execution timing: blocks={} txs={} time={:?}",
+                epoch_blocks.len(), total_tx_count, epoch_dur
+            );
         }
 
         if let Some(VirtualCall::GethTrace(task)) = context.virtual_call {
             std::mem::swap(&mut epoch_recorder.geth_traces, task.answer);
         }
 
-        if !dry_run && self.pos_verifier.pos_option().is_some() {
-            debug!(
-                "put_staking_events: {:?} height={} len={}",
-                pivot_block.hash(),
-                pivot_block.block_header.height(),
-                epoch_recorder.staking_events.len()
-            );
-            self.pos_verifier
-                .consensus_db()
-                .put_staking_events(
-                    pivot_block.block_header.height(),
-                    pivot_block.hash(),
-                    epoch_recorder.staking_events,
-                )
-                .map_err(|e| {
-                    cfx_statedb::Error::from(DbErrorKind::PosDatabaseError(
-                        format!("{:?}", e),
-                    ))
-                })?;
-        }
+
 
         if !dry_run && on_local_pivot {
             self.tx_pool.recycle_transactions(epoch_recorder.repack_tx);
@@ -178,18 +185,6 @@ impl ConsensusExecutionHandler {
             last_hash,
         } = *block_context;
 
-        let last_block_header = &self.data_man.block_header_by_hash(&last_hash);
-
-        let pos_id = last_block_header
-            .as_ref()
-            .and_then(|header| header.pos_reference().as_ref());
-        let pos_view_number =
-            pos_id.and_then(|id| self.pos_verifier.get_pos_view(id));
-        let pivot_decision_epoch = pos_id
-            .and_then(|id| self.pos_verifier.get_pivot_decision(id))
-            .and_then(|hash| self.data_man.block_header_by_hash(&hash))
-            .map(|header| header.height());
-
         let epoch_height = pivot_block.block_header.height();
         let chain_id = self.machine.params().chain_id_map(epoch_height);
         Env {
@@ -202,8 +197,7 @@ impl ConsensusExecutionHandler {
             last_hash,
             gas_limit: U256::from(block.block_header.gas_limit()),
             epoch_height,
-            pos_view: pos_view_number,
-            finalized_epoch: pivot_decision_epoch,
+
             transaction_epoch_bound: self
                 .verification_config
                 .transaction_epoch_bound,
