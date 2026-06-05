@@ -9,7 +9,7 @@ use crate::{
     builtin::{
         build_bls12_builtin_map, builtin_factory, ActivateAt,
         AltBn128PairingPricer, Blake2FPricer, IfPricer, Linear, ModexpPricer,
-        StaticPlan,
+        PqcVerifyPricer, StarkVerifierPricer, StaticPlan,
     },
     internal_contract::InternalContractMap,
     spec::{CommonParams, TransitionsBlockNumber, TransitionsEpochHeight},
@@ -261,6 +261,26 @@ fn new_builtin_map(
             params.transition_numbers.activate_at(|t| t.cip144),
         ),
     );
+    btree.insert(
+        // CIP-??? STARK validity proof verifier (AgentCoin Phase 2)
+        Address::from(H256::from_low_u64_be(0x0b)),
+        Builtin::new(
+            Box::new(StaticPlan(StarkVerifierPricer)),
+            builtin_factory("stark_verifier"),
+            ActivateAt::GENESIS,
+        ),
+    );
+
+    btree.insert(
+        // CIP-??? PQC signature verification (AgentCoin Phase 3)
+        Address::from(H256::from_low_u64_be(0x0c)),
+        Builtin::new(
+            Box::new(StaticPlan(PqcVerifyPricer)),
+            builtin_factory("pqc_verify"),
+            ActivateAt::GENESIS,
+        ),
+    );
+
     for (address, price_plan, bls12_impl) in build_bls12_builtin_map() {
         btree.insert(
             Address::from(H256::from_low_u64_be(address)),

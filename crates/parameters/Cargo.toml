@@ -1,6 +1,6 @@
 [package]
-description = "Conflux core parameters library"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin core parameters library"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-parameters"
 version = "1.0.0"

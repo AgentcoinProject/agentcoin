@@ -1,4 +1,4 @@
-use cfx_parameters::consensus::ONE_AGENTIC_IN_DRIP;
+use cfx_parameters::consensus::ONE_AGENTIC_IN_ZUN;
 use cfx_types::{Address, U256};
 use primitives::SponsorInfo;
 
@@ -28,7 +28,7 @@ impl OverlayAccount {
 
         if self.sponsor_info.storage_points.is_some() && !inc.is_zero() {
             let converted_storage_point =
-                inc * prop / (U256::from(ONE_AGENTIC_IN_DRIP) + prop);
+                inc * prop / (U256::from(ONE_AGENTIC_IN_ZUN) + prop);
             self.sponsor_info.sponsor_balance_for_collateral -=
                 converted_storage_point;
             self.sponsor_info.storage_points.as_mut().unwrap().unused +=

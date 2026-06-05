@@ -1,6 +1,6 @@
 [package]
-description = "Conflux secret key management library"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin secret key management library"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "secret-store"
 version = "0.1.0"

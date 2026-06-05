@@ -50,7 +50,7 @@ pub const ADDRESS_TYPE_UNKNOWN: &'static str = "unknown";
 pub const ADDRESS_TYPE_USER: &'static str = "user";
 
 // These two network_ids are reserved.
-pub const RESERVED_NETWORK_IDS: [u64; 2] = [1, 1029];
+pub const RESERVED_NETWORK_IDS: [u64; 2] = [20260, 20261];
 
 #[cfg(not(feature = "std"))]
 use alloc::{format, string::String, vec::Vec};

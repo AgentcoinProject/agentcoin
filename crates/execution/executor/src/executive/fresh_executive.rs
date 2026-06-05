@@ -8,7 +8,7 @@ use crate::{
     executive::eip7623_required_gas, executive_observer::ExecutiveObserver,
     substate::Substate,
 };
-use cfx_parameters::staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+use cfx_parameters::staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT;
 
 use cfx_statedb::Result as DbResult;
 use cfx_types::{Address, AddressSpaceUtil, Space, U256, U512};
@@ -317,7 +317,7 @@ impl<'a, O: ExecutiveObserver> FreshExecutive<'a, O> {
                 settings.charge_collateral,
             ) {
                 U256::from(*tx.storage_limit())
-                    * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                    * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
             } else {
                 U256::zero()
             };

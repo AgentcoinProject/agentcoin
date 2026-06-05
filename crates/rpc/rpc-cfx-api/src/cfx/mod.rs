@@ -4,11 +4,12 @@
 
 use cfx_rpc_cfx_types::{
     Account as RpcAccount, Block, BlockHashOrEpochNumber,
-    Bytes, CfxFeeHistory, CfxRpcLogFilter,
+    BlockWitness, BlockWitnessRequest, Bytes, CfxFeeHistory, CfxRpcLogFilter,
     CheckBalanceAgainstTransactionResponse, EpochNumber,
     EstimateGasAndCollateralResponse, Log as RpcLog, PoSEconomics,
     Receipt as RpcReceipt, RewardInfo as RpcRewardInfo, RpcAddress,
-    SponsorInfo, Status as RpcStatus, StorageCollateralInfo, TokenSupplyInfo,
+    SpeculativeStateRequest, SpeculativeStateResponse, SponsorInfo,
+    Status as RpcStatus, StorageCollateralInfo, TokenSupplyInfo,
     Transaction, TransactionRequest, VoteParamsInfo,
 };
 use cfx_rpc_primitives::U64 as HexU64;
@@ -292,6 +293,23 @@ pub trait CfxRpc {
     async fn get_vote_params(
         &self, epoch_number: Option<EpochNumber>,
     ) -> JsonRpcResult<VoteParamsInfo>;
+
+    /// Return a stateless block witness containing accessed accounts,
+    /// storage keys, bytecodes, and Merkle proofs for a given block.
+    /// Allows light clients and AI agents to verify block execution
+    /// without the full state database.
+    #[method(name = "getBlockWitness")]
+    async fn block_witness(
+        &self, request: BlockWitnessRequest,
+    ) -> JsonRpcResult<BlockWitness>;
+
+    /// Return the speculative state as if pending mempool transactions
+    /// had already been committed. Used by AI agents for sub-second
+    /// interaction loops without waiting for state finality.
+    #[method(name = "getSpeculativeState")]
+    async fn speculative_state(
+        &self, request: SpeculativeStateRequest,
+    ) -> JsonRpcResult<SpeculativeStateResponse>;
 
     //        /// Returns transaction at given block hash and index.
     //        #[method(name = "getTransactionByBlockHashAndIndex")]

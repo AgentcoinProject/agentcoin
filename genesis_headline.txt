@@ -1,0 +1,8 @@
+# AgentCoin Genesis Headline
+# ==========================
+# Replace this with the actual top news headline from launch day.
+# See docs/mainnet-genesis.md for detailed instructions.
+#
+# Format: "YYYY-MM-DD HH:MM UTC | SOURCE: Headline text."
+# Example:
+#   2026-06-15 12:00 UTC | REUTERS: Global quantum computing milestone reached as scientists demonstrate 1024-qubit system.

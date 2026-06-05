@@ -25,7 +25,7 @@ cfx-internal-common = { workspace = true }
 cfx-parameters = { workspace = true }
 cfx-storage = { workspace = true }
 cfx-types = { workspace = true }
-diem-types = { workspace = true }
+
 metrics = { workspace = true }
 network = { workspace = true }
 primitives = { workspace = true }

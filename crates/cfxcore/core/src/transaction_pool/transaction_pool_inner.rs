@@ -13,7 +13,7 @@ use cfx_packing_pool::PackingPoolConfig;
 use cfx_parameters::{
     block::cspace_block_gas_limit_after_cip1559,
     consensus_internal::ELASTICITY_MULTIPLIER,
-    staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT,
+    staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT,
 };
 
 use cfx_rpc_cfx_types::TransactionStatus;
@@ -1035,7 +1035,7 @@ impl TransactionPoolInner {
                     }
                     if sponsored_storage == 0 {
                         need_balance += U256::from(*utx.storage_limit())
-                            * *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+                            * *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
                     }
                 }
                 Transaction::Ethereum(ref utx) => {
@@ -1138,7 +1138,7 @@ impl TransactionPoolInner {
         };
 
         let estimated_collateral = U256::from(*utx.storage_limit())
-            * *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+            * *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
         let sponsored_collateral = if estimated_collateral
             <= sponsor_info.sponsor_balance_for_collateral
                 + sponsor_info.unused_storage_points()

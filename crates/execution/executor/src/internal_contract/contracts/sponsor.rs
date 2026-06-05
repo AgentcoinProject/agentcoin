@@ -5,7 +5,7 @@
 use super::{super::impls::sponsor::*, preludes::*};
 use cfx_parameters::{
     internal_contract_addresses::SPONSOR_WHITELIST_CONTROL_CONTRACT_ADDRESS,
-    staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT,
+    staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT,
 };
 use cfx_types::{Address, U256};
 
@@ -341,7 +341,7 @@ impl SimpleExecutionTrait for AvailableStoragePoints {
             Ok(context
                 .state
                 .available_storage_points_for_collateral(&contract)?
-                / *DRIPS_PER_STORAGE_COLLATERAL_UNIT)
+                / *ZUNS_PER_STORAGE_COLLATERAL_UNIT)
         } else {
             Ok(U256::zero())
         }

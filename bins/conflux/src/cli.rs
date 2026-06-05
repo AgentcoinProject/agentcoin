@@ -1,12 +1,12 @@
 use crate::command::dump::DumpCommand;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// Conflux client
+/// Agentcoin node
 #[derive(Parser, Debug)]
 #[clap(
-    name = "conflux",
-    about = "Conflux client",
-    author = "The Conflux Team",
+    name = "agentcoin",
+    about = "Agentcoin node",
+    author = "The Agentcoin Team",
     version
 )]
 pub struct Cli {
@@ -128,7 +128,7 @@ pub struct Cli {
     )]
     pub enable_discovery: Option<String>,
 
-    /// How often Conflux updates its peer table (default 300).
+    /// How often AgentCoin updates its peer table (default 300).
     #[arg(
         id = "node-table-timeout-s",
         long = "node-table-timeout-s",
@@ -136,7 +136,7 @@ pub struct Cli {
     )]
     pub node_table_timeout_s: Option<String>,
 
-    /// How long Conflux waits for promoting a peer to trustworthy (default 3 *
+    /// How long AgentCoin waits for promoting a peer to trustworthy (default 3 *
     /// 24 * 3600).
     #[arg(
         id = "node-table-promotion-timeout-s",
@@ -1279,7 +1279,7 @@ pub enum RpcLocalTestCommand {
     Chain(RpcLocalTestChainArgs),
     /// Stop the conflux program
     Stop(RpcLocalTestStopArgs),
-    /// Get the current status of Conflux
+    /// Get the current status of AgentCoin
     Status(RpcLocalTestStatusArgs),
 }
 

@@ -8,7 +8,7 @@ use crate::{
     state::State,
 };
 use cfx_parameters::{
-    consensus::ONE_AGENTIC_IN_DRIP,
+    consensus::ONE_AGENTIC_IN_ZUN,
     consensus_internal::MINED_BLOCK_COUNT_PER_QUARTER,
 };
 use cfx_types::{Address, AddressSpaceUtil, U256};
@@ -19,7 +19,7 @@ pub fn deposit(
     amount: U256, params: &ActionParams, env: &Env, spec: &Spec,
     state: &mut State, tracer: &mut dyn TracerTrait,
 ) -> vm::Result<()> {
-    if amount < U256::from(ONE_AGENTIC_IN_DRIP) {
+    if amount < U256::from(ONE_AGENTIC_IN_ZUN) {
         internal_bail!("invalid deposit amount");
     }
 

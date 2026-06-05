@@ -77,17 +77,17 @@ pub struct OverlayAccount {
     ---------------------------------------- */
     /// Address of the account
     address: AddressWithSpace,
-    /// Balance (in Drip) of the account
+    /// Balance (in Zun) of the account
     balance: U256,
     /// Nonce of the account,
     nonce: U256,
     /// Code hash of the account.
     code_hash: H256,
-    /// Staking balance (in Drip) of the account
+    /// Staking balance (in Zun) of the account
     staking_balance: U256,
-    /// Collateral (in Drip) of the account
+    /// Collateral (in Zun) of the account
     collateral_for_storage: U256,
-    /// Accumulated interest return (in Drip) of the account.
+    /// Accumulated interest return (in Zun) of the account.
     ///
     /// Inactive after CIP-43.
     accumulated_interest_return: U256,

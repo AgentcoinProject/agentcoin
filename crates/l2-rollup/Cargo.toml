@@ -1,0 +1,26 @@
+[package]
+name = "l2-rollup"
+version.workspace = true
+authors.workspace = true
+description = "AgentCoin L2 rollup — sequencer, batch submission, pluggable DA"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { path = "../crypto-primitives" }
+zk-prover = { path = "../zk-prover" }
+l2-execution = { path = "../l2-execution" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+hex = { workspace = true }
+log = { workspace = true }
+chrono = { workspace = true }
+bincode = { workspace = true }
+reqwest = { workspace = true, optional = true }  # for real DA clients
+tokio = { workspace = true, features = ["rt", "macros", "time", "io-util", "fs"] }
+
+[features]
+default = ["mock-da"]
+mock-da = []          # Local filesystem mock (free, offline)
+celestia-da = []      # Celestia light node adapter
+eigenda-da = []       # EigenDA proxy adapter

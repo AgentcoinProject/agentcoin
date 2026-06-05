@@ -5,7 +5,7 @@ use crate::{
 };
 use cfx_parameters::{
     consensus_internal::CIP107_STORAGE_POINT_PROP_INIT,
-    staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT,
+    staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT,
 };
 use cfx_statedb::{global_params::*, Result as DbResult};
 use cfx_types::{address_util::AddressUtil, Address, AddressSpaceUtil, U256};
@@ -162,8 +162,8 @@ fn settle_collateral_for_address(
     let (inc_collaterals, sub_collaterals) =
         substate.get_collateral_change(addr);
     let (inc, sub) = (
-        *DRIPS_PER_STORAGE_COLLATERAL_UNIT * inc_collaterals,
-        *DRIPS_PER_STORAGE_COLLATERAL_UNIT * sub_collaterals,
+        *ZUNS_PER_STORAGE_COLLATERAL_UNIT * inc_collaterals,
+        *ZUNS_PER_STORAGE_COLLATERAL_UNIT * sub_collaterals,
     );
 
     let is_contract = state.is_contract_with_code(&addr_with_space)?;

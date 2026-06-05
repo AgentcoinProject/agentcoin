@@ -70,6 +70,7 @@ use geth_tracer::GethTraceWithHash;
 
 use alloy_rpc_types_trace::geth::GethDebugTracingOptions;
 use cfx_rpc_eth_types::EvmOverrides;
+use zk_prover;
 
 use self::epoch_execution::{GethTask, VirtualCall};
 
@@ -1106,6 +1107,36 @@ impl ConsensusExecutionHandler {
             "compute_epoch: on_local_pivot={}, epoch={:?} state_root={:?} receipt_root={:?}, logs_bloom_hash={:?}",
             on_local_pivot, epoch_hash, commit_result.state_root, epoch_execution_commitment.receipts_root, epoch_execution_commitment.logs_bloom_hash,
         );
+
+        // ZK Prover: generate STARK proof after each epoch execution
+        if self.config.zk_prover_enabled {
+            let pre_root: [u8; 32] = {
+                let mut arr = [0u8; 32];
+                arr.copy_from_slice(pivot_block.block_header.parent_hash().as_bytes());
+                arr
+            };
+            let post_root: [u8; 32] = {
+                let mut arr = [0u8; 32];
+                arr.copy_from_slice(
+                    commit_result.state_root.aux_info.state_root_hash.as_bytes(),
+                );
+                arr
+            };
+            let epoch_bytes: [u8; 32] = {
+                let mut arr = [0u8; 32];
+                arr.copy_from_slice(epoch_hash.as_bytes());
+                arr
+            };
+            let proof = zk_prover::prove_block(&epoch_bytes, &pre_root, &post_root);
+            let valid = zk_prover::ZkProverSystem::verify_validity_proof(&proof, &post_root);
+            info!(
+                "ZK proof generated for epoch {:?}: {} bytes, valid={}",
+                epoch_hash,
+                proof.proof_payload.len(),
+                valid,
+            );
+        }
+
         self.data_man
             .state_availability_boundary
             .write()
@@ -1702,4 +1733,8 @@ impl ConsensusExecutionHandler {
 
 pub struct ConsensusExecutionConfiguration {
     pub executive_trace: bool,
+    /// Enable ZK proof generation after each epoch execution.
+    /// V1: Mock prover — always returns a valid mock proof.
+    /// V2: Real STARK proof via SP1/Risc0.
+    pub zk_prover_enabled: bool,
 }

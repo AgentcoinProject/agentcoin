@@ -1,11 +1,11 @@
 [workspace]
-debug = 0
-incremental = false
 resolver = "2"
 exclude = ["tools"]
 members = [
     # bins
     "bins/conflux",
+    "bins/tx-signer",
+    "bins/desktop-miner",
     # libs
     "crates/cfx_bytes",
     "crates/cfx_types",
@@ -74,32 +74,31 @@ members = [
     "crates/cfxcore/types",
     "crates/cfxcore/pow",
     "crates/pos/types/pow-types",
-    "crates/pos/types/types",
-    "crates/pos/types/move-core-types",
-    "crates/pos/types/executor-types",
-    "crates/pos/crypto/crypto",
-    "crates/pos/crypto/crypto-derive",
-    "crates/pos/common/logger",
-    "crates/pos/common/bounded-executor",
     "crates/pos/common/channel",
-    "crates/pos/consensus/consensus-types",
-    # "crates/pos/config/global-constants",  # removed — PoS-only
-    # "crates/pos/config/config",            # removed — PoS-only
-    "crates/pos/storage/state-view",
-    "crates/pos/storage/storage-interface",
-    "crates/pos/storage/accumulator",
+    "crates/zk-prover",
     "crates/cfxcore/errors", 
     "crates/util/mallocator",
+    # New blockchain architecture crates
+    "crates/crypto-primitives",
+    "crates/l2-execution",
+    "crates/l1-consensus",
+    "crates/block-explorer-api",
+    "crates/p2p-network",
+    "crates/proto-build",
+    "crates/cli-wallet",
+    "node-runner",
+    "crates/l2-rollup",
+    "crates/agentcoin-sdk",
 ]
 
 [workspace.package]
 version = "3.0.0"
-authors = ["Conflux Network"]
-description = "A rust implementation of the Conflux-Protocol"
-documentation = "https://doc.confluxnetwork.org"
-homepage = "https://confluxnetwork.org/"
-keywords = ["Conflux"]
-repository = "https://github.com/conflux-chain/conflux-rust"
+authors = ["AgentCoin Team"]
+description = "AgentCoin - A lightweight blockchain node for agentic applications"
+documentation = "https://agentcoin.org/docs"
+homepage = "https://agentcoin.org"
+keywords = ["AgentCoin", "blockchain", "crypto"]
+repository = "https://github.com/your-org/agentcoin"
 license-file = "LICENSE"
 edition = "2021"
 
@@ -184,31 +183,17 @@ cfx-rpc-common-impl = { path = "./crates/rpc/rpc-common-impl" }
 cfx-rpc-middlewares = { path = "./crates/rpc/rpc-middlewares" }
 cfx-tasks = { path = "./crates/tasks" }
 pow-types = { path = "./crates/pos/types/pow-types" }
-# diem-crypto uses Conflux's custom address format (CIP-37 base32), not standard Ethereum hex.
-# This is a legacy Diem/Libra BLS crypto crate adapted for the Conflux PoS consensus.
-# The 'crypto' naming is historical — it handles BLS key operations for validator signatures.
-diem-crypto = { path = "./crates/pos/crypto/crypto" }
-diem-crypto-derive = { path = "./crates/pos/crypto/crypto-derive" }
-diem-types = { path = "./crates/pos/types/types" }
-move-core-types = { path = "./crates/pos/types/move-core-types" }
-diem-logger = { path = "./crates/pos/common/logger" }
-bounded-executor = { path = "./crates/pos/common/bounded-executor" }
 channel = { path = "./crates/pos/common/channel" }
-consensus-types = { path = "./crates/pos/consensus/consensus-types" }
-executor-types = { path = "./crates/pos/types/executor-types" }
-# diem-global-constants = { path = "./crates/pos/config/global-constants" }  # removed — PoS-only
-# diem-config = { path = "./crates/pos/config/config" }                      # removed — PoS-only
-diem-state-view = { path = "./crates/pos/storage/state-view" }
-accumulator = { path = "./crates/pos/storage/accumulator" }
-storage-interface = { path = "./crates/pos/storage/storage-interface" }
-diem-log-derive = { path = "./crates/pos/common/logger/derive" }
-# diem-secure-storage = { path = "./crates/pos/secure/storage" }  # removed — PoS-only
-# schemadb = { path = "./crates/pos/storage/schemadb" }
-# pos-ledger-db = { path = "./crates/pos/storage/pos-ledger-db" }
-# cached-pos-ledger-db = { path = "./crates/pos/storage/cached-pos-ledger-db" }
-# executor = { path = "./crates/pos/consensus/executor" }
-# safety-rules = { path = "./crates/pos/consensus/safety-rules" }
-# eest_types = { path = "./crates/eest_types" }
+zk-prover = { path = "./crates/zk-prover" }
+crypto-primitives = { path = "./crates/crypto-primitives" }
+l2-execution = { path = "./crates/l2-execution" }
+l1-consensus = { path = "./crates/l1-consensus" }
+block-explorer-api = { path = "./crates/block-explorer-api" }
+p2p-network = { path = "./crates/p2p-network" }
+proto-build = { path = "./crates/proto-build" }
+node-runner = { path = "./node-runner" }
+l2-rollup = { path = "./crates/l2-rollup" }
+agentcoin-sdk = { path = "./crates/agentcoin-sdk" }
 cfx-config = { path = "./crates/config" }
 cfx-mallocator-utils = { path = "./crates/util/mallocator" }
 
@@ -305,6 +290,9 @@ snmalloc-rs = { version = "0.3.7", features = ["build_cc"] }
 #fixed-hash = "0.5"
 keccak-hash = "0.12"
 tiny-keccak = "2.0"
+blake3 = "1.5"
+ed25519-dalek = "2.1"
+bincode = "1.3"
 bls-signatures = { git = "https://github.com/Conflux-Chain/bls-signatures.git", rev = "fb52187df92d27c365642cb7e7b2aaf60437cf9c", default-features = false, features = [
     "multicore",
     "blst",
@@ -402,6 +390,7 @@ auto_impl = "1"
 dyn-clone = "1.0"
 enumn = "0.1"
 walkdir = "2.5"
+lz4_flex = "0.11"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
 
 # num misc

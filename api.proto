@@ -1,0 +1,59 @@
+syntax = "proto3";
+package blockchain.api.v1;
+
+// Streaming transaction ingestion service for AI agents.
+service TransactionService {
+    rpc StreamTransactions(stream L2TransactionMessage) returns (TransactionSummaryResponse);
+    rpc RequestMempoolBlob(MempoolBlobRequest) returns (MempoolBlobResponse);
+}
+
+// Block and state synchronization service for node-to-node P2P interactions.
+service ConsensusSyncService {
+    rpc BroadcastCompactBlock(CompactBlockMessage) returns (SyncAcknowledgment);
+    rpc RequestMissingTransactions(TransactionBatchRequest) returns (TransactionBatchResponse);
+}
+
+message L2TransactionMessage {
+    bytes sender_public_key = 1;      // Exactly 32 bytes (Ed25519)
+    bytes recipient_account_id = 2;   // Exactly 32 bytes
+    uint64 micro_tokens_amount = 3;
+    uint64 account_nonce = 4;
+    bytes ed25519_signature = 5;      // Exactly 64 bytes
+}
+
+message TransactionSummaryResponse {
+    uint32 total_accepted = 1;
+    string execution_status = 2;
+}
+
+message MempoolBlobRequest {
+    bytes target_batch_id = 1;
+}
+
+message MempoolBlobResponse {
+    bytes encrypted_payload_blob = 1;  // PQC Threshold encrypted transaction chunk
+}
+
+message CompactBlockMessage {
+    bytes block_hash_id = 1;           // 512-bit Blake3 Hash identifier
+    repeated bytes parent_hashes = 2;  // Graph references defining the Block-DAG
+    bytes zk_state_root = 3;           // 256-bit state commitment
+    bytes zk_proof_hash = 4;           // 256-bit STARK validation handle
+    uint64 unix_timestamp = 5;
+    uint64 mining_nonce = 6;
+    bytes pow_mix_digest = 7;          // 512-bit FishHash verification point
+    repeated uint64 short_tx_ids = 8;  // 64-bit truncated hashes for mempool matching
+}
+
+message SyncAcknowledgment {
+    bool block_accepted = 1;
+    string internal_error_code = 2;
+}
+
+message TransactionBatchRequest {
+    repeated uint64 requested_short_ids = 1;
+}
+
+message TransactionBatchResponse {
+    repeated L2TransactionMessage full_transactions = 1;
+}

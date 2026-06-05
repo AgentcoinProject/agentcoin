@@ -1,6 +1,6 @@
 [package]
-description = "Conflux VM Interpreter"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin VM Interpreter"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-vm-interpreter"
 version = "2.0.2"

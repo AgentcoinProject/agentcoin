@@ -1,0 +1,61 @@
+# Agentcoin Testnet Miner Template
+# chain_id = 20261
+#
+# This is a TEMPLATE — the start.sh script substitutes:
+#   {NODE_ID}  → miner1, miner2, miner3
+#   {PORT}     → unique TCP/UDP port per miner
+#   {RPC_PORT} → unique RPC HTTP port per miner
+#   {BOOTNODE} → the bootnode's cfxnode:// URL
+#
+# Each miner runs in test mode with artificial latency,
+# mines with CPU, and connects to the bootnode.
+
+# --- Chain Identity ---
+chain_id = 20261
+evm_chain_id = 20261
+
+# --- Node Type ---
+# Full node with aggressive pruning
+node_type = "full"
+
+# --- Data ---
+agentcoin_data_dir = "./testnet_data/{NODE_ID}"
+
+# --- Mining Enabled ---
+mining_type = "cpu"
+
+# Mining author: address that receives block rewards.
+# This must be a valid testnet address (agentict: prefix) you control.
+# Generate one via RPC after starting the node:
+#   curl http://127.0.0.1:{RPC_PORT} -X POST -H "Content-Type: application/json" \
+#     -d '{"jsonrpc":"2.0","method":"cfx_getAccounts","params":[],"id":1}'
+# Or import an existing key.
+# Block rewards are minted to this address even if it has 0 balance.
+mining_author = "agentict:aarc9abycue0hhzgyrr53m6cxedgccrmmyybjgh4xg"
+
+# --- Test Mode (adds artificial latency to peer connections) ---
+# mode = "test"
+
+# --- Network ---
+tcp_port = {PORT}
+udp_port = {PORT}
+# public_address = "127.0.0.1"
+
+# Enable discovery
+enable_discovery = true
+
+# Connect to the bootnode
+bootnodes = "{BOOTNODE}"
+
+# --- RPC ---
+jsonrpc_http_port = {RPC_PORT}
+jsonrpc_local_http_port = {LOCAL_RPC_PORT}
+# jsonrpc_ws_port = {WS_PORT}
+
+# --- Logging ---
+log_conf = "run/log.yaml"
+# log_file = "./testnet_data/{NODE_ID}/{NODE_ID}.log"
+
+# --- Performance ---
+max_incoming_peers = 64
+max_outgoing_peers = 16

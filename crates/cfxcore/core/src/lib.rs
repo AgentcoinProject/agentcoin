@@ -24,6 +24,8 @@ pub mod genesis_block;
 pub mod light_protocol;
 pub mod statistics;
 pub mod sync;
+pub mod cold_storage;
+pub mod history_protocol;
 pub mod transaction_pool;
 pub mod verification;
 

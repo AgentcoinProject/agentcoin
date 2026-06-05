@@ -3,7 +3,7 @@
 // See http://www.gnu.org/licenses/
 
 use cfx_addr::Network;
-use cfx_parameters::staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+use cfx_parameters::staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT;
 use cfx_rpc_cfx_api::TxPoolServer;
 use cfx_rpc_cfx_types::{
     address::check_rpc_address_network, AccountPendingInfo,
@@ -131,7 +131,7 @@ impl TxPoolServer for TxPoolHandler {
             let required_storage_collateral =
                 if let Transaction::Native(ref native_tx) = tx.unsigned {
                     U256::from(*native_tx.storage_limit())
-                        * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                        * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
                 } else {
                     U256::zero()
                 };

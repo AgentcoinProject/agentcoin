@@ -204,12 +204,24 @@ impl ConsensusGraph {
     /// Removes blocks and headers older than `ERA_DEFAULT_EPOCH_COUNT` epochs
     /// before the current best epoch. This only removes from in-memory caches;
     /// the database is unaffected — blocks can be re-loaded on demand.
+    /// Prune old blocks from memory caches.
+    /// Uses the configured `era_epoch_count` (which may be overridden by
+    /// `--history-retention-hours`) instead of the hardcoded default.
+    /// If `history_retention_hours` is set, the retention window is computed
+    /// as an epoch count derived from the configured block time (~0.5s/epoch).
     pub fn prune_old_blocks(&self) {
         let best_epoch = self.best_epoch_number();
-        if best_epoch < ERA_DEFAULT_EPOCH_COUNT {
+        let retention_epochs = if let Some(hours) = self.config.inner_conf.history_retention_hours {
+            // ~0.5s per epoch = 7200 epochs/hour. Compute retention in epochs.
+            std::cmp::max(ERA_DEFAULT_EPOCH_COUNT, hours * 7200)
+        } else {
+            self.config.inner_conf.era_epoch_count
+        };
+
+        if best_epoch < retention_epochs {
             return;
         }
-        let threshold_epoch = best_epoch - ERA_DEFAULT_EPOCH_COUNT;
+        let threshold_epoch = best_epoch - retention_epochs;
 
         let era_genesis_height = self.inner.read().get_cur_era_genesis_height();
         if threshold_epoch <= era_genesis_height {
@@ -230,8 +242,8 @@ impl ConsensusGraph {
 
         if removed > 0 {
             debug!(
-                "DAG pruning: removed {} blocks from memory (epochs {}..{})",
-                removed, oldest_epoch, threshold_epoch - 1
+                "DAG pruning: removed {} blocks from memory (epochs {}..{}) retention={}",
+                removed, oldest_epoch, threshold_epoch - 1, retention_epochs
             );
         }
     }

@@ -91,7 +91,7 @@ build_config! {
         //     * Set initial difficulty to 4
         //     * Allow calling test and debug rpc from public port
         //
-        // `test` mode is for Conflux testing and debugging, we will
+        // `test` mode is for Agentcoin testing and debugging, we will
         //     * Add latency to peer connections
         //     * Skip handshake encryption check
         //     * Skip header timestamp verification
@@ -125,7 +125,7 @@ build_config! {
         (evm_transaction_gas_ratio,(u64),EVM_TRANSACTION_GAS_RATIO)
         (metrics_enabled, (bool), false)
         (metrics_influxdb_host, (Option<String>), None)
-        (metrics_influxdb_db, (String), "conflux".into())
+        (metrics_influxdb_db, (String), "agentcoin".into())
         (metrics_influxdb_username, (Option<String>), None)
         (metrics_influxdb_password, (Option<String>), None)
         (metrics_influxdb_node, (Option<String>), None)
@@ -212,6 +212,13 @@ build_config! {
         (stratum_secret, (Option<String>), None)
         (use_octopus_in_test_mode, (bool), false)
         (pow_problem_window_size, (usize), 1)
+
+        // EIP-4444 History Layer section.
+        (history_retention_hours, (Option<u64>), None)
+        (history_provider_enabled, (bool), false)
+
+        // ZK Prover section.
+        (zk_prover_enabled, (bool), false)
 
         // Network section.
         (jsonrpc_local_http_port, (Option<u16>), None)
@@ -336,8 +343,8 @@ build_config! {
         (block_db_dir, (Option<String>), None)
         (block_db_type, (String), "rocksdb".to_string())
         (checkpoint_gc_time_in_era_count, (f64), 0.5)
-        // The conflux data dir, if unspecified, is the workdir where conflux is started.
-        (conflux_data_dir, (String), "./blockchain_data".to_string())
+        // The agentcoin data dir, if unspecified, is the workdir where agentcoin is started.
+        (agentcoin_data_dir, (String), "./blockchain_data".to_string())
         (enable_single_mpt_storage, (bool), false)
         (ledger_cache_size, (usize), DEFAULT_LEDGER_CACHE_SIZE)
         (invalid_block_hash_cache_size_in_count, (usize), DEFAULT_INVALID_BLOCK_HASH_CACHE_SIZE_IN_COUNT)
@@ -507,7 +514,7 @@ impl Configuration {
             .map_err(|e| format!("failed to parse bootnodes: {}", e))?;
         network_config.config_path = Some(match &self.raw_conf.netconf_dir {
             Some(dir) => dir.clone(),
-            None => Path::new(&self.raw_conf.conflux_data_dir)
+            None => Path::new(&self.raw_conf.agentcoin_data_dir)
                 .join(NET_CONFIG_DB_DIR_NAME)
                 .into_os_string()
                 .into_string()
@@ -577,7 +584,7 @@ impl Configuration {
     pub fn db_config(&self) -> (PathBuf, DatabaseConfig) {
         let db_dir: PathBuf = match &self.raw_conf.block_db_dir {
             Some(dir) => dir.into(),
-            None => Path::new(&self.raw_conf.conflux_data_dir)
+            None => Path::new(&self.raw_conf.agentcoin_data_dir)
                 .join(BLOCK_DB_DIR_NAME),
         };
         if let Err(e) = fs::create_dir_all(&db_dir) {
@@ -644,6 +651,9 @@ impl Configuration {
                 panic!("`pivot_hint_path` and `pivot_hint_checksum` must be both set or both unset");
             }
         };
+        let history_retention_hours = self.raw_conf.history_retention_hours;
+        let history_provider_enabled = self.raw_conf.history_provider_enabled;
+
         let mut conf = ConsensusConfig {
             chain_id: self.chain_id_params(),
             inner_conf: ConsensusInnerConfig {
@@ -683,6 +693,8 @@ impl Configuration {
                 force_recompute_height_during_construct_pivot: self.raw_conf.force_recompute_height_during_construct_pivot,
                 recovery_latest_mpt_snapshot: self.raw_conf.recovery_latest_mpt_snapshot,
                 use_isolated_db_for_mpt_table: self.raw_conf.use_isolated_db_for_mpt_table,
+                history_retention_hours,
+                history_provider_enabled,
             },
             bench_mode: false,
             transaction_epoch_bound: self.raw_conf.transaction_epoch_bound,
@@ -771,7 +783,7 @@ impl Configuration {
     }
 
     pub fn storage_config(&self, node_type: &NodeType) -> StorageConfiguration {
-        let conflux_data_path = Path::new(&self.raw_conf.conflux_data_dir);
+        let agentcoin_data_path = Path::new(&self.raw_conf.agentcoin_data_dir);
         StorageConfiguration {
             additional_maintained_snapshot_count: self
                 .raw_conf
@@ -807,13 +819,13 @@ impl Configuration {
                 .raw_conf
                 .storage_single_mpt_slab_idle_size,
             max_open_snapshots: self.raw_conf.storage_max_open_snapshots,
-            path_delta_mpts_dir: conflux_data_path
+            path_delta_mpts_dir: agentcoin_data_path
                 .join(&*storage_dir::DELTA_MPTS_DIR),
-            path_snapshot_dir: conflux_data_path
+            path_snapshot_dir: agentcoin_data_path
                 .join(&*storage_dir::SNAPSHOT_DIR),
-            path_snapshot_info_db: conflux_data_path
+            path_snapshot_info_db: agentcoin_data_path
                 .join(&*storage_dir::SNAPSHOT_INFO_DB_PATH),
-            path_storage_dir: conflux_data_path
+            path_storage_dir: agentcoin_data_path
                 .join(&*storage_dir::STORAGE_DIR),
             provide_more_snapshot_for_sync: self
                 .raw_conf
@@ -1075,7 +1087,7 @@ impl Configuration {
             if self.is_test_or_dev_mode() {
                 (1, 1)
             } else {
-                (ONE_GDRIP_IN_DRIP, 20 * ONE_GDRIP_IN_DRIP)
+                (ONE_GZUN_IN_ZUN, 20 * ONE_GZUN_IN_ZUN)
             };
         TxPoolConfig {
             capacity: self.raw_conf.tx_pool_size,
@@ -1196,6 +1208,7 @@ impl Configuration {
     pub fn execution_config(&self) -> ConsensusExecutionConfiguration {
         ConsensusExecutionConfiguration {
             executive_trace: self.raw_conf.executive_trace,
+            zk_prover_enabled: self.raw_conf.zk_prover_enabled,
         }
     }
 
@@ -1592,7 +1605,7 @@ mod tests {
         assert_eq!(
             addr,
             parse_config_address_string(
-                "cfx:aarc9abycue0hhzgyrr53m6cxedgccrmmyybjgh4xg",
+                "agentic:aarc9abycue0hhzgyrr53m6cxedgccrmmyybjgh4xg",
                 &Network::Main,
             )
             .unwrap()
@@ -1601,7 +1614,7 @@ mod tests {
         assert_eq!(
             addr,
             parse_config_address_string(
-                "cfx:type.user:aarc9abycue0hhzgyrr53m6cxedgccrmmyybjgh4xg",
+                "agentic:type.user:aarc9abycue0hhzgyrr53m6cxedgccrmmyybjgh4xg",
                 &Network::Main,
             )
             .unwrap()

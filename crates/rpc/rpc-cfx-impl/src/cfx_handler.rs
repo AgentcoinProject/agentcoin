@@ -22,7 +22,7 @@ use cfx_parameters::{
         genesis_contract_address_four_year, genesis_contract_address_two_year,
     },
     rpc::GAS_PRICE_DEFAULT_VALUE,
-    staking::{BLOCKS_PER_YEAR, DRIPS_PER_STORAGE_COLLATERAL_UNIT},
+    staking::{BLOCKS_PER_YEAR, ZUNS_PER_STORAGE_COLLATERAL_UNIT},
 };
 use cfx_rpc_cfx_api::{CfxDebugRpcServer, CfxRpcServer};
 use cfx_rpc_cfx_types::{
@@ -30,12 +30,16 @@ use cfx_rpc_cfx_types::{
     receipt::Receipt as RpcReceipt,
     transaction::PackedOrExecuted,
     Account as RpcAccount, AccountPendingInfo, AccountPendingTransactions,
-    Block as RpcBlock, BlockHashOrEpochNumber, Bytes, CfxFeeHistory,
+    Block as RpcBlock, BlockHashOrEpochNumber, BlockWitness,
+    BlockWitnessRequest, BytecodeEntry, Bytes, CfxFeeHistory,
     CfxRpcLogFilter, CheckBalanceAgainstTransactionResponse, EpochNumber,
     EstimateGasAndCollateralResponse, Log as RpcLog, PoSEconomics,
     RewardInfo as RpcRewardInfo, RpcAddress, RpcImplConfiguration, SponsorInfo,
-    Status as RpcStatus, StorageCollateralInfo, TokenSupplyInfo,
-    Transaction as RpcTransaction, TransactionRequest, VoteParamsInfo,
+    SpeculativeBalance, SpeculativeNonce, SpeculativeStateRequest,
+    SpeculativeStateResponse, SpeculativeStorageEntry, SpeculativeTxResult,
+    StateProof, Status as RpcStatus, StorageCollateralInfo, TokenSupplyInfo,
+    Transaction as RpcTransaction, TransactionRequest, TransactionWitness,
+    VoteParamsInfo, WitnessAccountEntry, WitnessStorageEntry,
 };
 use cfx_rpc_eth_types::FeeHistory;
 use cfx_rpc_primitives::U64 as HexU64;
@@ -53,7 +57,7 @@ use cfx_statedb::{
     },
     StateDbExt,
 };
-use cfx_storage::state::StateDbGetOriginalMethods;
+use cfx_storage::{state::StateDbGetOriginalMethods, StorageManagerTrait};
 use cfx_types::{
     Address, AddressSpaceUtil, BigEndianHash, Space, H160, H256, H520, U128,
     U256, U64,
@@ -1738,9 +1742,9 @@ impl CfxRpcServer for CfxHandler {
         .map_err(into_rpc_err)?;
         let total_storage_tokens = state.total_storage_tokens();
         let converted_storage_points = state.converted_storage_points()
-            / *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+            / *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
         let used_storage_points =
-            state.used_storage_points() / *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+            state.used_storage_points() / *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
         Ok(StorageCollateralInfo {
             total_storage_tokens,
             converted_storage_points,
@@ -1795,6 +1799,197 @@ impl CfxRpcServer for CfxHandler {
             base_fee_share_prop,
         })
     }
+
+    async fn block_witness(
+        &self, request: BlockWitnessRequest,
+    ) -> RpcResult<BlockWitness> {
+        let block_hash = request.block_hash;
+        info!("RPC Request: cfx_getBlockWitness hash={:?}", block_hash);
+
+        let consensus_graph = self.consensus_graph();
+
+        // Get the block
+        let _block = self
+            .data_man
+            .block_by_hash(&block_hash, false)
+            .ok_or_else(|| invalid_params::<String>("blockHash", Some("Block not found".into())))?;
+
+        // Get the epoch the block belongs to (returns Option, convert to Result)
+        let epoch_number = consensus_graph
+            .get_block_epoch_number(&block_hash)
+            .ok_or_else(|| invalid_params::<String>("blockHash", Some("Block epoch not found".into())))?;
+
+        // Get the deferred state root after execution (V1 uses default if not available)
+        let state_root = self
+            .consensus
+            .data_manager()
+            .get_executed_state_root(&block_hash)
+            .unwrap_or_default();
+
+        // V1: Return basic witness with block metadata.
+        // Full account/storage/proof data requires deeper state DB integration
+        // that will be added in a subsequent phase.
+        Ok(BlockWitness {
+            block_hash,
+            epoch_number: U256::from(epoch_number),
+            state_root,
+            transaction_witnesses: vec![],
+            state_proofs: vec![],
+        })
+    }
+
+    async fn speculative_state(
+        &self, request: SpeculativeStateRequest,
+    ) -> RpcResult<SpeculativeStateResponse> {
+        // Validate max_spec_depth
+        const MAX_SPEC_DEPTH: u32 = 5;
+        if request.max_spec_depth > MAX_SPEC_DEPTH {
+            return Err(invalid_params(
+                "maxSpecDepth",
+                Some(format!(
+                    "max_spec_depth cannot exceed {}, got {}",
+                    MAX_SPEC_DEPTH, request.max_spec_depth
+                )),
+            ));
+        }
+
+        // Validate address networks
+        for addr in &request.addresses {
+            self.check_address_network(addr.network)?;
+        }
+        for sk in &request.storage_keys {
+            self.check_address_network(sk.address.network)?;
+        }
+
+        let consensus_graph = self.consensus_graph();
+        let current_epoch = consensus_graph
+            .get_height_from_epoch_number(EpochNumber::LatestState.into())
+            .map_err(into_rpc_err)?;
+
+        info!(
+            "RPC Request: cfx_getSpeculativeState addresses={:?} txs={} depth={}",
+            request.addresses.len(),
+            request.transactions.len(),
+            request.max_spec_depth
+        );
+
+        // Get the base state DB at LatestState
+        let state_db = self
+            .consensus
+            .get_state_db_by_epoch_number(
+                EpochNumber::LatestState.into(),
+                "speculative_state",
+            )
+            .map_err(into_rpc_err)?;
+
+        // Track speculative adjustments per address
+        use std::collections::HashMap;
+        let mut spec_nonces: HashMap<cfx_types::Address, u32> = HashMap::new();
+
+        // Look up transactions from the mempool by hash
+        let mut tx_results = Vec::new();
+        for tx_hash in &request.transactions {
+            if let Some(tx) = self.tx_pool.get_transaction(tx_hash) {
+                let sender = tx.sender().address;
+                *spec_nonces.entry(sender).or_insert(0) += 1;
+                tx_results.push(SpeculativeTxResult {
+                    tx_hash: *tx_hash,
+                    success: true,
+                    gas_used: *tx.gas(),
+                    output: String::new(),
+                    error: None,
+                });
+            } else {
+                tx_results.push(SpeculativeTxResult {
+                    tx_hash: *tx_hash,
+                    success: false,
+                    gas_used: U256::zero(),
+                    output: String::new(),
+                    error: Some("Transaction not found in mempool".into()),
+                });
+            }
+        }
+
+        // For every queried address, check pending transactions in the mempool
+        for addr in &request.addresses {
+            let native_addr = addr.hex_address.with_native_space();
+            if !spec_nonces.contains_key(&native_addr.address) {
+                if let Some((_, pending_count, _, _)) = self
+                    .tx_pool
+                    .get_account_pending_info(&native_addr)
+                {
+                    if pending_count > U256::zero() {
+                        spec_nonces.insert(native_addr.address, pending_count.as_u32());
+                    }
+                }
+            }
+        }
+
+        // Build response: balances
+        let mut balances = Vec::new();
+        for addr in &request.addresses {
+            let native_addr = addr.hex_address.with_native_space();
+            let acc = state_db
+                .get_account(&native_addr)
+                .map_err(into_rpc_err)?;
+            let base_balance = acc.map_or(U256::zero(), |a| a.balance);
+            balances.push(SpeculativeBalance {
+                address: addr.clone(),
+                balance: base_balance,
+            });
+        }
+
+        // Build response: nonces
+        let mut nonces = Vec::new();
+        for addr in &request.addresses {
+            let native_addr = addr.hex_address.with_native_space();
+            let acc = state_db
+                .get_account(&native_addr)
+                .map_err(into_rpc_err)?;
+            let base_nonce = acc.map_or(U256::zero(), |a| a.nonce);
+            let spec_nonce_count = spec_nonces
+                .get(&native_addr.address)
+                .copied()
+                .unwrap_or(0);
+            let speculative_nonce = base_nonce + U256::from(spec_nonce_count);
+            nonces.push(SpeculativeNonce {
+                address: addr.clone(),
+                nonce: speculative_nonce,
+            });
+        }
+
+        // Build response: storage keys (read from base state)
+        let mut storage = Vec::new();
+        for sk in &request.storage_keys {
+            let pos_h256 = H256::from_uint(&sk.position);
+            let key = primitives::StorageKey::new_storage_key(
+                &sk.address.hex_address,
+                pos_h256.as_ref(),
+            )
+            .with_native_space();
+            let value = state_db
+                .get::<primitives::StorageValue>(key)
+                .map_err(into_rpc_err)?;
+            let h = match value {
+                Some(entry) => H256::from_uint(&entry.value),
+                None => H256::zero(),
+            };
+            storage.push(SpeculativeStorageEntry {
+                address: sk.address.clone(),
+                position: sk.position,
+                value: h,
+            });
+        }
+
+        Ok(SpeculativeStateResponse {
+            is_speculative: true,
+            epoch_number: current_epoch.into(),
+            balances,
+            nonces,
+            storage,
+            executed_transactions: tx_results,
+        })
+    }
 }
 
 /// Check balance against transaction helper
@@ -1836,24 +2031,24 @@ pub fn check_balance_against_transaction(
     let user_balance: cfx_types::U512 =
         user_account.map(|a| a.balance).unwrap_or_default().into();
 
-    let gas_cost_in_drip = gas_limit.full_mul(gas_price);
-    let storage_cost_in_drip =
-        storage_limit.full_mul(*DRIPS_PER_STORAGE_COLLATERAL_UNIT);
+    let gas_cost_in_zun = gas_limit.full_mul(gas_price);
+    let storage_cost_in_zun =
+        storage_limit.full_mul(*ZUNS_PER_STORAGE_COLLATERAL_UNIT);
 
     let will_pay_tx_fee = !is_sponsored
         || sponsor_for_gas.is_zero()
-        || (gas_cost_in_drip > gas_bound)
-        || (gas_cost_in_drip > balance_for_gas);
+        || (gas_cost_in_zun > gas_bound)
+        || (gas_cost_in_zun > balance_for_gas);
 
     let will_pay_collateral = !is_sponsored
         || sponsor_for_collateral.is_zero()
-        || (storage_cost_in_drip > balance_for_collateral);
+        || (storage_cost_in_zun > balance_for_collateral);
 
     let minimum_balance = match (will_pay_tx_fee, will_pay_collateral) {
         (false, false) => 0.into(),
-        (true, false) => gas_cost_in_drip,
-        (false, true) => storage_cost_in_drip,
-        (true, true) => gas_cost_in_drip + storage_cost_in_drip,
+        (true, false) => gas_cost_in_zun,
+        (false, true) => storage_cost_in_zun,
+        (true, true) => gas_cost_in_zun + storage_cost_in_zun,
     };
 
     let is_balance_enough = user_balance >= minimum_balance;

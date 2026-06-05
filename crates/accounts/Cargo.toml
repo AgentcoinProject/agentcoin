@@ -1,6 +1,6 @@
 [package]
-description = "Conflux Account Management"
-homepage = "http://conflux-chain.org"
+description = "AgentCoin Account Management"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfxcore-accounts"
 version = "0.1.0"

@@ -9,7 +9,7 @@ use cfx_parameters::{
     consensus::{
         CIP112_HEADER_CUSTOM_FIRST_ELEMENT,
         DAO_VOTE_HEADER_CUSTOM_FIRST_ELEMENT,
-        NEXT_HARDFORK_HEADER_CUSTOM_FIRST_ELEMENT, ONE_UAGENTIC_IN_DRIP,
+        NEXT_HARDFORK_HEADER_CUSTOM_FIRST_ELEMENT, ONE_UAGENTIC_IN_ZUN,
         TANZANITE_HEADER_CUSTOM_FIRST_ELEMENT,
     },
     consensus_internal::{
@@ -160,6 +160,8 @@ pub struct TransitionsEpochHeight {
     pub cip145_fix: BlockHeight,
     /// EIP-7939: Count Leading Zeros Instruction
     pub cip166: BlockHeight,
+    /// PQC: ML-DSA-65 Post-Quantum Signature Address Type Activation
+    pub pqc_activation: BlockHeight,
 }
 
 impl Default for CommonParams {
@@ -232,6 +234,7 @@ impl CommonParams {
         spec.cancun_opcodes = number >= self.transition_numbers.cancun_opcodes;
         spec.align_evm = height >= self.transition_heights.align_evm && cip645;
         spec.eip7939 = height >= self.transition_heights.cip166;
+        spec.pqc_activation = height >= self.transition_heights.pqc_activation;
 
         spec.overwrite_gas_plan_by_cip();
 
@@ -245,6 +248,7 @@ impl CommonParams {
         spec.cip645 = CIP645Spec::new(cip645);
 
         spec.align_evm = height >= self.transition_heights.align_evm && cip645;
+        spec.pqc_activation = height >= self.transition_heights.pqc_activation;
 
         spec.overwrite_gas_plan_by_cip();
 
@@ -266,7 +270,7 @@ impl CommonParams {
             .find(|&(block, _)| *block <= height)
             .expect("Current block's reward is not found; this indicates a chain config error");
         // Possible decay computation based on past_block_count.
-        U512::from(start_base_ward) * U512::from(ONE_UAGENTIC_IN_DRIP)
+        U512::from(start_base_ward) * U512::from(ONE_UAGENTIC_IN_ZUN)
     }
 
     pub fn custom_prefix(&self, height: BlockHeight) -> Option<Vec<Bytes>> {

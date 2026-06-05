@@ -143,6 +143,40 @@ pub struct Cip7702Transaction {
     pub authorization_list: Vec<AuthorizationListItem>,
 }
 
+/// PQC transaction using ML-DSA-65 (FIPS 204) post-quantum signatures.
+///
+/// Instead of ECDSA (v, r, s), the signature is embedded as fields on the
+/// transaction struct. The sender address is derived from the public key
+/// via `BLAKE3("agentcoin-mldsa65" || pqc_public_key)`.
+#[derive(
+    Default,
+    Debug,
+    Clone,
+    Eq,
+    PartialEq,
+    RlpEncodable,
+    RlpDecodable,
+    Serialize,
+    Deserialize,
+)]
+pub struct CipPqcTransaction {
+    pub nonce: U256,
+    pub max_priority_fee_per_gas: U256,
+    pub max_fee_per_gas: U256,
+    pub gas: U256,
+    pub action: Action,
+    pub value: U256,
+    pub storage_limit: u64,
+    pub epoch_height: u64,
+    pub chain_id: u32,
+    pub data: Bytes,
+    pub access_list: Vec<AccessListItem>,
+    /// ML-DSA-65 public key (96 bytes).
+    pub pqc_public_key: Vec<u8>,
+    /// ML-DSA-65 signature (variable length, ~3309 bytes).
+    pub pqc_signature: Vec<u8>,
+}
+
 macro_rules! access_common_ref {
     ($field:ident, $ty:ty) => {
         pub fn $field(&self) -> &$ty {
@@ -150,6 +184,7 @@ macro_rules! access_common_ref {
                 TypedNativeTransaction::Cip155(tx) => &tx.$field,
                 TypedNativeTransaction::Cip2930(tx) => &tx.$field,
                 TypedNativeTransaction::Cip1559(tx) => &tx.$field,
+                TypedNativeTransaction::CipPqc(tx) => &tx.$field,
             }
         }
     };
@@ -175,6 +210,7 @@ impl TypedNativeTransaction {
             TypedNativeTransaction::Cip155(tx) => tx.action,
             TypedNativeTransaction::Cip2930(tx) => tx.action,
             TypedNativeTransaction::Cip1559(tx) => tx.action,
+            TypedNativeTransaction::CipPqc(tx) => tx.action,
         }
     }
 
@@ -183,6 +219,7 @@ impl TypedNativeTransaction {
             Cip155(tx) => &tx.gas_price,
             Cip2930(tx) => &tx.gas_price,
             Cip1559(tx) => &tx.max_fee_per_gas,
+            CipPqc(tx) => &tx.max_fee_per_gas,
         }
     }
 
@@ -191,6 +228,7 @@ impl TypedNativeTransaction {
             Cip155(tx) => &tx.gas_price,
             Cip2930(tx) => &tx.gas_price,
             Cip1559(tx) => &tx.max_priority_fee_per_gas,
+            CipPqc(tx) => &tx.max_priority_fee_per_gas,
         }
     }
 
@@ -199,6 +237,7 @@ impl TypedNativeTransaction {
             Cip155(tx) => &mut tx.nonce,
             Cip2930(tx) => &mut tx.nonce,
             Cip1559(tx) => &mut tx.nonce,
+            CipPqc(tx) => &mut tx.nonce,
         }
     }
 
@@ -207,6 +246,7 @@ impl TypedNativeTransaction {
             Cip155(tx) => &mut tx.data,
             Cip2930(tx) => &mut tx.data,
             Cip1559(tx) => &mut tx.data,
+            CipPqc(tx) => &mut tx.data,
         }
     }
 
@@ -215,6 +255,23 @@ impl TypedNativeTransaction {
             Cip155(_tx) => None,
             Cip2930(tx) => Some(&tx.access_list),
             Cip1559(tx) => Some(&tx.access_list),
+            CipPqc(tx) => Some(&tx.access_list),
+        }
+    }
+
+    /// Returns the PQC public key if this is a PQC transaction.
+    pub fn pqc_public_key(&self) -> Option<&[u8]> {
+        match self {
+            CipPqc(tx) => Some(&tx.pqc_public_key),
+            _ => None,
+        }
+    }
+
+    /// Returns the PQC signature if this is a PQC transaction.
+    pub fn pqc_signature(&self) -> Option<&[u8]> {
+        match self {
+            CipPqc(tx) => Some(&tx.pqc_signature),
+            _ => None,
         }
     }
 }
@@ -224,6 +281,7 @@ pub enum TypedNativeTransaction {
     Cip155(NativeTransaction),
     Cip2930(Cip2930Transaction),
     Cip1559(Cip1559Transaction),
+    CipPqc(CipPqcTransaction),
 }
 
 impl TypedNativeTransaction {

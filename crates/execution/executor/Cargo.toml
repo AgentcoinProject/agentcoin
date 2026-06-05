@@ -1,6 +1,6 @@
 [package]
-description = "Conflux Executor"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin Executor"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-executor"
 version = "2.0.2"
@@ -44,8 +44,12 @@ rayon = { workspace = true }
 cfx-parity-trace-types = { workspace = true }
 cfx-rpc-eth-types = { workspace = true }
 blst = { workspace = true }
+blake3 = { workspace = true }
+zk-prover = { workspace = true }
+bincode = { workspace = true }
 
 [dev-dependencies]
+crypto-primitives = { workspace = true }
 cfx-statedb = { workspace = true, features = ["testonly_code"]}
 cfx-storage = { workspace = true, features = ["testonly_code"]}
 cfx-vm-types = { workspace = true, features = ["testonly_code"]}

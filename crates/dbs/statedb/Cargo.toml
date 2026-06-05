@@ -1,6 +1,6 @@
 [package]
-description = "Conflux core statedb library"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin core statedb library"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-statedb"
 version = "1.0.0"

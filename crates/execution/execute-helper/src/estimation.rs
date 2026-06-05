@@ -14,7 +14,7 @@ use super::observer::{
     gasman::GasLimitEstimationKey,
     Observer,
 };
-use cfx_parameters::{consensus::ONE_AGENTIC_IN_DRIP, staking::*};
+use cfx_parameters::{consensus::ONE_AGENTIC_IN_ZUN, staking::*};
 use cfx_statedb::Result as DbResult;
 use cfx_types::{
     address_util::AddressUtil, Address, AddressSpaceUtil, Space, U256,
@@ -81,7 +81,7 @@ impl<'a> EstimationContext<'a> {
             // CFX.
             let balance_inc = min(
                 tx.value().saturating_add(
-                    U256::from(1_000_000_000) * ONE_AGENTIC_IN_DRIP,
+                    U256::from(1_000_000_000) * ONE_AGENTIC_IN_ZUN,
                 ),
                 U256::one().shl(128),
             );
@@ -322,7 +322,7 @@ impl<'a> EstimationContext<'a> {
                 .state
                 .available_storage_points_for_collateral(&contract_address)?;
         let max_sponsor_storage_limit = (sponsor_balance_for_collateral
-            / *DRIPS_PER_STORAGE_COLLATERAL_UNIT)
+            / *ZUNS_PER_STORAGE_COLLATERAL_UNIT)
             .as_u64();
         // In some cases we need to overwrite the storage limit to overcome
         // sponsor_balance_for_collateral.
@@ -405,7 +405,7 @@ impl<'a> EstimationContext<'a> {
                 };
             let storage_collateral = if !executed.storage_sponsor_paid {
                 U256::from(estimated_storage_limit)
-                    * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                    * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
             } else {
                 0.into()
             };

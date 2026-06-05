@@ -1,0 +1,14 @@
+[package]
+name = "proto-build"
+version.workspace = true
+authors.workspace = true
+description = "Auto-generated Rust gRPC client/server code from api.proto"
+edition.workspace = true
+
+[build-dependencies]
+prost-build = "0.13"
+tonic-build = "0.12"
+
+[dependencies]
+tonic = "0.12"
+prost = "0.13"

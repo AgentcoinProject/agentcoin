@@ -1,6 +1,6 @@
 [package]
-description = "Conflux Stratum lib"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin Stratum lib"
+homepage = "https://agentcoin.org"
 name = "cfx-stratum"
 version = "1.12.0"
 license = "GPL-3.0"

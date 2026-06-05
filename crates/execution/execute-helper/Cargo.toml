@@ -1,6 +1,6 @@
 [package]
-description = "Conflux execution helper"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin execution helper"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-execute-helper"
 version = "2.0.2"

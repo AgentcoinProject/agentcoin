@@ -204,6 +204,8 @@ pub struct Spec {
     pub cip_c2_fix: bool,
     /// EIP-7939: Count Leading Zeros Instruction
     pub eip7939: bool,
+    /// PQC: ML-DSA-65 Post-Quantum Signature Address Type
+    pub pqc_activation: bool,
 }
 
 /// Represents the feature flags for CIP-645 implementation.
@@ -317,6 +319,8 @@ pub struct ConsensusGasSpec {
     /// The magnification of gas storage occupying related operaions.
     pub evm_gas_ratio: usize,
     pub align_evm: bool,
+    /// PQC: ML-DSA-65 Post-Quantum Signature Address Type
+    pub pqc_activation: bool,
 }
 
 impl Spec {
@@ -416,6 +420,7 @@ impl Spec {
             cip_c2_fix: false,
             align_evm: false,
             eip7939: false,
+            pqc_activation: false,
         }
     }
 
@@ -468,6 +473,7 @@ impl Spec {
             cip1559: self.cip1559,
             cip645: self.cip645,
             eip7623: self.eip7623,
+            pqc_activation: self.pqc_activation,
             tx_gas: self.tx_gas,
             tx_create_gas: self.tx_create_gas,
             tx_data_zero_gas: self.tx_data_zero_gas,
