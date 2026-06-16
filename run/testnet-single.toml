@@ -1,0 +1,39 @@
+# Agentcoin single-node testnet config (chain_id = 20261)
+# For quick local testing:
+#   --mode dev:  auto block generation (no PoW needed)
+#   --mode test: PoW mining with artificial latency (requires CPU)
+#
+# For multi-node setup, see run/testnet/ directory.
+
+# Network identity
+chain_id = 20261
+evm_chain_id = 20261
+
+# Data directory (run clear_state.sh to reset)
+agentcoin_data_dir = "./blockchain_data"
+
+# RPC
+jsonrpc_http_port = 12537
+jsonrpc_local_http_port = 12539
+jsonrpc_ws_port = 12535
+jsonrpc_http_eth_port = 8545
+
+# Mining (uncomment for PoW mining in --mode test)
+# mining_type = "cpu"
+# Mining author: generate an address first via:
+#   curl http://127.0.0.1:12537 -X POST -H "Content-Type: application/json" \
+#     -d '{"jsonrpc":"2.0","method":"cfx_getAccounts","params":[],"id":1}'
+# mining_author = "agentict:YOUR_GENERATED_ADDRESS"
+
+# Network
+tcp_port = 32323
+udp_port = 32323
+
+# Logging
+log_conf = "log.yaml"
+
+# Storage: full node defaults (aggressive pruning)
+node_type = "full"
+
+# No bootnodes for single-node
+# bootnodes = ""

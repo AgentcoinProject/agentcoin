@@ -1,0 +1,19 @@
+[package]
+name = "agentcoin-sdk"
+version.workspace = true
+authors.workspace = true
+description = "AgentCoin SDK — RPC client, key management, and transaction building"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+ed25519-dalek = "2.1"
+hex = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+rand_08 = { workspace = true }
+tempfile = { workspace = true }
+crystals-dilithium = "2.0.0"

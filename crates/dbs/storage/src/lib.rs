@@ -133,9 +133,9 @@ pub struct StorageConfiguration {
 
 impl StorageConfiguration {
     pub fn new_default(
-        conflux_data_dir: &str, snapshot_epoch_count: u32, era_epoch_count: u64,
+        agentcoin_data_dir: &str, snapshot_epoch_count: u32, era_epoch_count: u64,
     ) -> Self {
-        let conflux_data_path = Path::new(conflux_data_dir);
+        let agentcoin_data_path = Path::new(agentcoin_data_dir);
         StorageConfiguration {
             additional_maintained_snapshot_count: 0,
             consensus_param: ConsensusParam {
@@ -158,13 +158,13 @@ impl StorageConfiguration {
             single_mpt_slab_idle_size:
                 defaults::DEFAULT_DELTA_MPTS_SLAB_IDLE_SIZE * 2,
             max_open_snapshots: defaults::DEFAULT_MAX_OPEN_SNAPSHOTS,
-            path_delta_mpts_dir: conflux_data_path
+            path_delta_mpts_dir: agentcoin_data_path
                 .join(&*storage_dir::DELTA_MPTS_DIR),
-            path_snapshot_dir: conflux_data_path
+            path_snapshot_dir: agentcoin_data_path
                 .join(&*storage_dir::SNAPSHOT_DIR),
-            path_snapshot_info_db: conflux_data_path
+            path_snapshot_info_db: agentcoin_data_path
                 .join(&*storage_dir::SNAPSHOT_INFO_DB_PATH),
-            path_storage_dir: conflux_data_path
+            path_storage_dir: agentcoin_data_path
                 .join(&*storage_dir::STORAGE_DIR),
             provide_more_snapshot_for_sync: vec![
                 ProvideExtraSnapshotSyncConfig::StableCheckpoint,

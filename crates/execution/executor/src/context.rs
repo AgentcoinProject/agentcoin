@@ -17,7 +17,7 @@ use crate::{
 };
 use cfx_bytes::Bytes;
 use cfx_parameters::staking::{
-    code_collateral_units, DRIPS_PER_STORAGE_COLLATERAL_UNIT,
+    code_collateral_units, ZUNS_PER_STORAGE_COLLATERAL_UNIT,
 };
 use cfx_types::{
     cal_contract_address_with_space, Address, AddressSpaceUtil,
@@ -478,9 +478,9 @@ impl<'a> ContextTrait for Context<'a> {
 
         if self.space == Space::Native {
             let collateral_units_for_code = code_collateral_units(data.len());
-            let collateral_in_drips = U256::from(collateral_units_for_code)
-                * *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
-            debug!("ret()  collateral_for_code={:?}", collateral_in_drips);
+            let collateral_in_zuns = U256::from(collateral_units_for_code)
+                * *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
+            debug!("ret()  collateral_for_code={:?}", collateral_in_zuns);
             self.substate.record_storage_occupy(
                 &self.origin.storage_owner,
                 collateral_units_for_code,

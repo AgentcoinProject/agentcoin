@@ -235,7 +235,7 @@ mod tests {
             TestCase {
                 name: "estimate-gas with many arguments",
                 args: vec![
-                    "conflux",
+                    "agentcoin",
                     "rpc",
                     "estimate-gas",
                     "--from",
@@ -282,7 +282,7 @@ mod tests {
             TestCase {
                 name: "balance with custom URL",
                 args: vec![
-                    "conflux",
+                    "agentcoin",
                     "rpc",
                     "balance",
                     "--url",
@@ -302,7 +302,7 @@ mod tests {
             TestCase {
                 name: "block-by-hash",
                 args: vec![
-                    "conflux",
+                    "agentcoin",
                     "rpc",
                     "block-by-hash",
                     "--hash",
@@ -314,7 +314,7 @@ mod tests {
             },
             TestCase {
                 name: "voting_status",
-                args: vec!["conflux", "rpc", "local", "pos", "voting_status"],
+                args: vec!["agentcoin", "rpc", "local", "pos", "voting_status"],
                 expected_method: "test_posVotingStatus",
                 expected_params: vec![],
                 expected_url: "http://localhost:12539",
@@ -322,7 +322,7 @@ mod tests {
             TestCase {
                 name: "voting_status_with_custom_url",
                 args: vec![
-                    "conflux",
+                    "agentcoin",
                     "rpc",
                     "local",
                     "pos",

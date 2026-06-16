@@ -1,0 +1,24 @@
+[package]
+name = "desktop-miner"
+version.workspace = true
+authors.workspace = true
+description = "AgentCoin desktop mining client with Stratum pool support and gamer-throttle idle detection"
+edition.workspace = true
+
+[[bin]]
+name = "desktop-miner"
+path = "src/main.rs"
+
+[dependencies]
+l1-consensus = { path = "../../crates/l1-consensus" }
+crypto-primitives = { path = "../../crates/crypto-primitives" }
+clap = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+hex = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+blake3 = "1.5"
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "sync", "io-util", "net"] }
+chrono = { workspace = true }
+rand = { workspace = true }

@@ -15,5 +15,4 @@ futures = { workspace = true }
 parking_lot = { workspace = true }
 
 [dev-dependencies]
-diem-types = { workspace = true }
 tokio = { workspace = true, features = ["full"] }

@@ -1,0 +1,20 @@
+# =============================================================================
+# AgentCoin Bootnode List
+# =============================================================================
+#
+# This file lists known bootnode addresses for the AgentCoin network.
+# Bootnodes are long-running, well-connected nodes that help new peers
+# discover the network.
+#
+# Format: one address per line (ip:port or hostname:port).
+# Lines starting with # are comments.
+#
+# --- MAINNET BOOTNODES ---
+# TODO: Fill in actual mainnet bootnode addresses before launch.
+# Example: 123.45.67.89:13000
+#
+# For a local test network, use the docker-compose service name:
+# bootnode:13000
+#
+# --- TESTNET / LOCAL DEV ---
+# (filled in by docker-compose or manual setup)

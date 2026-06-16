@@ -37,11 +37,11 @@ pub mod consensus {
 
     pub const GENESIS_GAS_LIMIT: u64 = 200_000_000;
 
-    pub const ONE_AGENTIC_IN_DRIP: u64 = 1_000_000_000_000_000_000;
+    pub const ONE_AGENTIC_IN_ZUN: u64 = 1_000_000_000_000_000_000;
 
-    pub const ONE_UAGENTIC_IN_DRIP: u64 = 1_000_000_000_000;
+    pub const ONE_UAGENTIC_IN_ZUN: u64 = 1_000_000_000_000;
 
-    pub const ONE_GDRIP_IN_DRIP: u64 = 1_000_000_000;
+    pub const ONE_GZUN_IN_ZUN: u64 = 1_000_000_000;
 
     /// About 2020.12.11-15:30 for both the height and the block number.
     pub const TANZANITE_HEIGHT: u64 = 3_615_000;
@@ -54,7 +54,7 @@ pub mod consensus {
 }
 
 pub mod consensus_internal {
-    use crate::consensus::{ONE_AGENTIC_IN_DRIP, ONE_GDRIP_IN_DRIP};
+    use crate::consensus::{ONE_AGENTIC_IN_ZUN, ONE_GZUN_IN_ZUN};
 
     /// `REWARD_EPOCH_COUNT` needs to be larger than
     /// `ANTICONE_PENALTY_UPPER_EPOCH_COUNT`. If we cannot cache receipts of
@@ -116,15 +116,15 @@ pub mod consensus_internal {
     pub const DAO_MIN_VOTE_PERCENTAGE: u64 = 5;
 
     /// The initial storage point proportion after CIP107 is enabled.
-    pub const CIP107_STORAGE_POINT_PROP_INIT: u64 = ONE_AGENTIC_IN_DRIP;
+    pub const CIP107_STORAGE_POINT_PROP_INIT: u64 = ONE_AGENTIC_IN_ZUN;
 
     /// The initial base price share proportion after CIP137 is enabled.
-    pub const CIP137_BASEFEE_PROP_INIT: u64 = ONE_AGENTIC_IN_DRIP;
+    pub const CIP137_BASEFEE_PROP_INIT: u64 = ONE_AGENTIC_IN_ZUN;
 
     /// The initial and minimum base price
-    pub const INITIAL_1559_CORE_BASE_PRICE: u64 = ONE_GDRIP_IN_DRIP;
+    pub const INITIAL_1559_CORE_BASE_PRICE: u64 = ONE_GZUN_IN_ZUN;
 
-    pub const INITIAL_1559_ETH_BASE_PRICE: u64 = 20 * ONE_GDRIP_IN_DRIP;
+    pub const INITIAL_1559_ETH_BASE_PRICE: u64 = 20 * ONE_GZUN_IN_ZUN;
 
     // Parameter specified in EIP-1559
     pub const ELASTICITY_MULTIPLIER: usize = 2;
@@ -317,11 +317,11 @@ pub mod staking {
         pub static ref INITIAL_INTEREST_RATE_PER_BLOCK: U256 =
             U256::from(40000);
         /// This is the unit of storage collateral to deposit
-        pub static ref DRIPS_PER_STORAGE_COLLATERAL_UNIT: U256 =
+        pub static ref ZUNS_PER_STORAGE_COLLATERAL_UNIT: U256 =
             (1000000000000000000u64 / 1024).into();
-        /// The collaterals in drips for one key/value pair in storage.
-        pub static ref COLLATERAL_DRIPS_PER_STORAGE_KEY: U256 =
-            *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+        /// The collaterals in zuns for one key/value pair in storage.
+        pub static ref COLLATERAL_ZUNS_PER_STORAGE_KEY: U256 =
+            *ZUNS_PER_STORAGE_COLLATERAL_UNIT
             * COLLATERAL_UNITS_PER_STORAGE_KEY;
     }
 

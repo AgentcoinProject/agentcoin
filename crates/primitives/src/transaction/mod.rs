@@ -17,7 +17,7 @@ pub use eth_transaction::{
     Eip7702Transaction, EthereumTransaction,
 };
 pub use native_transaction::{
-    Cip1559Transaction, Cip2930Transaction, NativeTransaction,
+    Cip1559Transaction, Cip2930Transaction, CipPqcTransaction, NativeTransaction,
     TypedNativeTransaction,
 };
 use rlp_derive::{RlpDecodable, RlpEncodable};
@@ -56,6 +56,7 @@ pub const EIP1559_TYPE: u8 = 0x02;
 pub const EIP7702_TYPE: u8 = 0x04;
 pub const CIP2930_TYPE: u8 = 0x01;
 pub const CIP1559_TYPE: u8 = 0x02;
+pub const CIP_PQC_TYPE: u8 = 0x05;
 
 /// Shorter id for transactions in compact blocks
 // TODO should be u48
@@ -303,6 +304,12 @@ impl From<Eip155Transaction> for Transaction {
     }
 }
 
+impl From<CipPqcTransaction> for Transaction {
+    fn from(tx: CipPqcTransaction) -> Self {
+        Self::Native(TypedNativeTransaction::CipPqc(tx))
+    }
+}
+
 macro_rules! access_common_ref {
     ($field:ident, $ty:ty) => {
         pub fn $field(&self) -> &$ty {
@@ -380,6 +387,8 @@ impl Transaction {
             | Transaction::Ethereum(EthereumTransaction::Eip1559(_)) => 2,
 
             Transaction::Ethereum(EthereumTransaction::Eip7702(_)) => 4,
+
+            Transaction::Native(TypedNativeTransaction::CipPqc(_)) => 5,
         }
     }
 
@@ -393,12 +402,19 @@ impl Transaction {
 
     pub fn is_2718(&self) -> bool { !self.is_legacy() }
 
+    pub fn is_pqc(&self) -> bool {
+        matches!(
+            self,
+            Transaction::Native(TypedNativeTransaction::CipPqc(_))
+        )
+    }
+
     pub fn after_1559(&self) -> bool {
         use EthereumTransaction::*;
         use TypedNativeTransaction::*;
         matches!(
             self,
-            Transaction::Native(Cip1559(_))
+            Transaction::Native(Cip1559(_) | CipPqc(_))
                 | Transaction::Ethereum(Eip1559(_) | Eip7702(_))
         )
     }
@@ -458,6 +474,15 @@ impl Transaction {
                 type_prefix.extend_from_slice(TYPED_NATIVE_TX_PREFIX);
                 type_prefix.push(CIP2930_TYPE);
             }
+            Transaction::Native(TypedNativeTransaction::CipPqc(tx)) => {
+                // Strip pqc_signature before hashing (signature is over the
+                // transaction body without the signature field itself).
+                let mut tx_clone = tx.clone();
+                tx_clone.pqc_signature = Vec::new();
+                s.append(&tx_clone);
+                type_prefix.extend_from_slice(TYPED_NATIVE_TX_PREFIX);
+                type_prefix.push(CIP_PQC_TYPE);
+            }
             Transaction::Ethereum(EthereumTransaction::Eip155(tx)) => {
                 s.append(tx);
             }
@@ -489,6 +514,10 @@ impl Transaction {
     }
 
     pub fn sign(self, secret: &Secret) -> SignedTransaction {
+        assert!(
+            !self.is_pqc(),
+            "PQC transactions cannot be ECDSA-signed; use the embedded pqc_signature field"
+        );
         let sig =
             crate::keylib::sign(secret, &self.hash_for_compute_signature())
                 .expect(
@@ -637,15 +666,16 @@ impl Encodable for TransactionWithSignatureSerializePart {
                 s.append(&self.v);
                 s.append(&self.r);
                 s.append(&self.s);
-            } /* Transaction::Native(TypedNativeTransaction::Cip7702(ref tx))
-               * => {     s.append_raw(TYPED_NATIVE_TX_PREFIX,
-               * 0);     s.append_raw(&[CIP7702_TYPE], 0);
-               *     s.begin_list(4);
-               *     s.append(tx);
-               *     s.append(&self.v);
-               *     s.append(&self.r);
-               *     s.append(&self.s);
-               * } */
+            }
+            Transaction::Native(TypedNativeTransaction::CipPqc(ref tx)) => {
+                s.append_raw(TYPED_NATIVE_TX_PREFIX, 0);
+                s.append_raw(&[CIP_PQC_TYPE], 0);
+                s.begin_list(4);
+                s.append(tx);
+                s.append(&self.v);
+                s.append(&self.r);
+                s.append(&self.s);
+            }
         }
     }
 }
@@ -756,6 +786,25 @@ impl Decodable for TransactionWithSignatureSerializePart {
                             Ok(TransactionWithSignatureSerializePart {
                                 unsigned: Transaction::Native(
                                     TypedNativeTransaction::Cip1559(tx),
+                                ),
+                                v,
+                                r,
+                                s,
+                            })
+                        }
+                        CIP_PQC_TYPE => {
+                            let rlp = Rlp::new(&rlp.as_raw()[4..]);
+                            if rlp.item_count()? != 4 {
+                                return Err(DecoderError::RlpIncorrectListLen);
+                            }
+
+                            let tx = rlp.val_at(0)?;
+                            let v: u8 = rlp.val_at(1)?;
+                            let r: U256 = rlp.val_at(2)?;
+                            let s: U256 = rlp.val_at(3)?;
+                            Ok(TransactionWithSignatureSerializePart {
+                                unsigned: Transaction::Native(
+                                    TypedNativeTransaction::CipPqc(tx),
                                 ),
                                 v,
                                 r,
@@ -953,10 +1002,22 @@ impl TransactionWithSignature {
     }
 
     /// Checks whether signature is empty.
-    pub fn is_unsigned(&self) -> bool { self.r.is_zero() && self.s.is_zero() }
+    /// PQC transactions have v=r=s=0 but are NOT unsigned (their signature is
+    /// embedded in the tx struct).
+    pub fn is_unsigned(&self) -> bool {
+        if self.unsigned.is_pqc() {
+            return false;
+        }
+        self.r.is_zero() && self.s.is_zero()
+    }
 
     /// Construct a signature object from the sig.
+    /// Panics if called on a PQC transaction (which has no ECDSA signature).
     pub fn signature(&self) -> Signature {
+        assert!(
+            !self.unsigned.is_pqc(),
+            "PQC transactions do not have ECDSA signatures"
+        );
         let r: H256 = BigEndianHash::from_uint(&self.r);
         let s: H256 = BigEndianHash::from_uint(&self.s);
         Signature::from_rsv(&r, &s, self.v)
@@ -964,6 +1025,10 @@ impl TransactionWithSignature {
 
     /// Checks whether the signature has a low 's' value.
     pub fn check_low_s(&self) -> Result<(), keylib::Error> {
+        // PQC transactions use ML-DSA-65, not ECDSA — skip low-s check.
+        if self.unsigned.is_pqc() {
+            return Ok(());
+        }
         if !self.signature().is_low_s() {
             Err(keylib::Error::InvalidSignature)
         } else {
@@ -972,6 +1037,10 @@ impl TransactionWithSignature {
     }
 
     pub fn check_y_parity(&self) -> Result<(), keylib::Error> {
+        // PQC transactions use ML-DSA-65, not ECDSA — skip y_parity check.
+        if self.unsigned.is_pqc() {
+            return Ok(());
+        }
         if self.is_2718() && self.v > 1 {
             // In Typed transactions (EIP-2718), v means y_parity, which must be
             // 0 or 1
@@ -984,7 +1053,12 @@ impl TransactionWithSignature {
     pub fn hash(&self) -> H256 { self.hash }
 
     /// Recovers the public key of the sender.
+    /// For PQC transactions this returns an error since ML-DSA-65 does not
+    /// support public key recovery from signatures alone.
     pub fn recover_public(&self) -> Result<Public, keylib::Error> {
+        if self.unsigned.is_pqc() {
+            return Err(keylib::Error::InvalidSignature);
+        }
         Ok(recover(
             &self.signature(),
             &self.unsigned.hash_for_compute_signature(),
@@ -1052,9 +1126,42 @@ impl From<SignedTransaction> for TransactionWithSignature {
     fn from(tx: SignedTransaction) -> Self { tx.transaction }
 }
 
+/// Derive a PQC sender address from the ML-DSA-65 public key embedded in a
+/// transaction. Uses `keccak256("agentcoin-pqc" || pqc_public_key)` and
+/// takes the last 20 bytes, matching the standard address length.
+pub fn derive_pqc_sender(tx: &Transaction) -> Address {
+    let pk = match tx {
+        Transaction::Native(TypedNativeTransaction::CipPqc(pqc)) => {
+            &pqc.pqc_public_key
+        }
+        _ => return Address::zero(),
+    };
+    // Domain-separated hash to avoid collisions with ECDSA-derived addresses.
+    let domain = b"agentcoin-pqc";
+    let mut preimage = Vec::with_capacity(domain.len() + pk.len());
+    preimage.extend_from_slice(domain);
+    preimage.extend_from_slice(pk);
+    let hash = keccak(&preimage);
+    let mut addr = Address::zero();
+    let bytes = addr.as_bytes_mut();
+    bytes.copy_from_slice(&hash[12..32]);
+    // Set type nibble to 0x1 (user address) for Conflux address space.
+    bytes[0] = (bytes[0] & 0x0f) | 0x10;
+    addr
+}
+
 impl SignedTransaction {
     /// Try to verify transaction and recover sender.
     pub fn new(public: Public, transaction: TransactionWithSignature) -> Self {
+        if transaction.unsigned.is_pqc() {
+            // PQC transactions derive sender from the embedded public key.
+            let sender = derive_pqc_sender(&transaction.unsigned);
+            return SignedTransaction {
+                transaction,
+                sender,
+                public: None,
+            };
+        }
         if transaction.is_unsigned() {
             SignedTransaction {
                 transaction,
@@ -1115,6 +1222,11 @@ impl SignedTransaction {
     pub fn public(&self) -> &Option<Public> { &self.public }
 
     pub fn verify_public(&self, skip: bool) -> Result<bool, keylib::Error> {
+        // PQC transactions have no ECDSA public key; signature verification
+        // is handled via ML-DSA-65 in the verification pipeline.
+        if self.unsigned.is_pqc() {
+            return Ok(true);
+        }
         if self.public.is_none() {
             return Ok(false);
         }

@@ -28,6 +28,8 @@ use rlp::Rlp;
 use std::{collections::HashMap, fs, path::Path, sync::Arc};
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
+use lz4_flex::frame::FrameEncoder;
+use std::io::Write;
 
 const LOCAL_BLOCK_INFO_SUFFIX_BYTE: u8 = 1;
 const BLOCK_BODY_SUFFIX_BYTE: u8 = 2;
@@ -273,11 +275,47 @@ impl DBManager {
         )
     }
 
+    /// The PQC Key Registry column prefix in COL_MISC.
+    const PQC_KEY_REGISTRY_PREFIX: &'static [u8] = b"pqc_pk_";
+
+    /// Register a PQC public key for an address.
+    /// Returns true if the key was newly inserted, false if already known.
+    pub fn register_pqc_key(&self, address: &H256, public_key: &[u8]) -> bool {
+        let key = [Self::PQC_KEY_REGISTRY_PREFIX, address.as_bytes()].concat();
+        let existing = self.load_from_db(DBTable::Misc, &key);
+        if existing.is_some() {
+            return false; // already registered
+        }
+        self.insert_to_db(DBTable::Misc, &key, public_key.to_vec());
+        true
+    }
+
+    /// Look up a registered PQC public key for an address.
+    pub fn lookup_pqc_key(&self, address: &H256) -> Option<Vec<u8>> {
+        let key = [Self::PQC_KEY_REGISTRY_PREFIX, address.as_bytes()].concat();
+        self.load_from_db(DBTable::Misc, &key).map(|b| b.to_vec())
+    }
+
     pub fn insert_block_body_to_db(&self, block: &Block) {
+        let raw = block.encode_body_with_tx_public();
+        // Compress with zstd level 3 (good ratio, fast decompress)
+        // Prepend magic bytes [0xFC, 0x4C, 0x5A] for reliable compressed-data detection
+        let compressed = {
+            let mut encoder = FrameEncoder::new(Vec::new());
+            let _ = encoder.write_all(&raw);
+            match encoder.finish() {
+                Ok(c) => {
+                    let mut prefixed = vec![0xFC, 0x4C, 0x5A];
+                    prefixed.extend_from_slice(&c);
+                    prefixed
+                }
+                Err(_) => raw,
+            }
+        };
         self.insert_to_db(
             DBTable::Blocks,
             &block_body_key(&block.hash()),
-            block.encode_body_with_tx_public(),
+            compressed,
         )
     }
 
@@ -286,7 +324,21 @@ impl DBManager {
     ) -> Option<Vec<Arc<SignedTransaction>>> {
         let encoded =
             self.load_from_db(DBTable::Blocks, &block_body_key(hash))?;
-        let rlp = Rlp::new(&encoded);
+        // Try zstd decompression first; fall back to raw if it fails.
+        // Check for magic bytes [0xFC, 0x4C, 0x5A] indicating lz4 compressed data
+        let raw = if encoded.len() > 3 && encoded[0..3] == [0xFC, 0x4C, 0x5A] {
+            use lz4_flex::frame::FrameDecoder;
+            use std::io::Read;
+            let mut decoder = FrameDecoder::new(&encoded[3..]);
+            let mut decompressed = Vec::new();
+            match decoder.read_to_end(&mut decompressed) {
+                Ok(_) => decompressed,
+                Err(_) => encoded.to_vec(), // decompression failed, use raw
+            }
+        } else {
+            encoded.to_vec() // not compressed, use raw
+        };
+        let rlp = Rlp::new(&raw);
         Some(
             Block::decode_body_with_tx_public(&rlp)
                 .expect("Wrong block rlp format!"),

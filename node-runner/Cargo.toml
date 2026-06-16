@@ -1,0 +1,28 @@
+[package]
+name = "node-runner"
+version.workspace = true
+authors.workspace = true
+description = "AgentCoin blockchain node orchestrator binary"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { path = "../crates/crypto-primitives" }
+l2-execution = { path = "../crates/l2-execution" }
+l1-consensus = { path = "../crates/l1-consensus" }
+zk-prover = { path = "../crates/zk-prover" }
+block-explorer-api = { path = "../crates/block-explorer-api" }
+p2p-network = { path = "../crates/p2p-network" }
+clap = { workspace = true, features = ["derive"] }
+hex = { workspace = true }
+serde_json = { workspace = true }
+kvdb-rocksdb = { workspace = true }
+kvdb = { workspace = true }
+bincode = "1.3"
+serde = { workspace = true, features = ["derive"] }
+log = { workspace = true }
+blake3 = "1.5"
+tokio = { workspace = true, features = ["rt", "macros", "signal", "time", "sync"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+ed25519-dalek = { workspace = true }

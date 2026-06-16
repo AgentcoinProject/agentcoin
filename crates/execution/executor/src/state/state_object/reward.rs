@@ -1,6 +1,6 @@
 use super::State;
 use cfx_parameters::{
-    consensus::ONE_AGENTIC_IN_DRIP, consensus_internal::CIP137_BASEFEE_PROP_INIT,
+    consensus::ONE_AGENTIC_IN_ZUN, consensus_internal::CIP137_BASEFEE_PROP_INIT,
 };
 use cfx_types::U256;
 use lazy_static::lazy_static;
@@ -9,7 +9,7 @@ use cfx_statedb::global_params::*;
 
 
 lazy_static! {
-    pub static ref INTEREST_RATE_PER_BLOCK_SCALE: U256 = U256::from(ONE_AGENTIC_IN_DRIP);
+    pub static ref INTEREST_RATE_PER_BLOCK_SCALE: U256 = U256::from(ONE_AGENTIC_IN_ZUN);
 }
 
 impl State {
@@ -58,7 +58,7 @@ impl State {
             return U256::zero();
         }
         let prop = self.get_base_price_prop();
-        base_price - base_price * prop / (U256::from(ONE_AGENTIC_IN_DRIP) + prop)
+        base_price - base_price * prop / (U256::from(ONE_AGENTIC_IN_ZUN) + prop)
     }
 }
 

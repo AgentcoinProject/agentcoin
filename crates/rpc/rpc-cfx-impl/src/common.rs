@@ -15,7 +15,7 @@ use num_bigint::{BigInt, ToBigInt};
 
 use cfx_addr::Network;
 use cfx_parameters::{
-    rpc::GAS_PRICE_DEFAULT_VALUE, staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT,
+    rpc::GAS_PRICE_DEFAULT_VALUE, staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT,
 };
 use cfx_rpc_cfx_types::{
     address::check_rpc_address_network,
@@ -539,7 +539,7 @@ impl CommonRpcImpl {
             let required_storage_collateral =
                 if let Transaction::Native(ref tx) = tx.unsigned {
                     U256::from(*tx.storage_limit())
-                        * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                        * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
                 } else {
                     U256::zero()
                 };
@@ -667,7 +667,7 @@ impl CommonRpcImpl {
             };
 
             format!(
-                "{}: {:?} drip + {:?} gas * {:?} drip",
+                "{}: {:?} zun + {:?} gas * {:?} zun",
                 to,
                 tx.value(),
                 tx.gas(),

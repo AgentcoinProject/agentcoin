@@ -1,6 +1,6 @@
 [package]
-description = "Conflux core storage library"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin core storage library"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-storage"
 version = "1.0.0"

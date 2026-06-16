@@ -1,0 +1,15 @@
+[package]
+name = "tx-signer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+primitives = { workspace = true }
+cfxkey = { workspace = true }
+cfx-types = { workspace = true }
+rlp = { workspace = true }
+hex = { workspace = true }
+
+[[bin]]
+name = "tx-signer"
+path = "src/main.rs"

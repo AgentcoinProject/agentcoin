@@ -1,6 +1,6 @@
 [package]
-description = "Conflux DB Error Types"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin DB Error Types"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "cfx-db-errors"
 version = "2.0.2"

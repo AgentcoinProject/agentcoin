@@ -1,0 +1,70 @@
+# =============================================================================
+# AgentCoin Node Dockerfile
+# =============================================================================
+# Multi-stage build: compile in stage 1, run in stage 2 (minimal image).
+#
+# Usage:
+#   docker build -t agentcoin-node -f ./docker/Dockerfile.node .
+#   docker run -d --name agentcoin-bootnode agentcoin-node
+#
+# With custom args:
+#   docker run -d --name agentcoin-miner \
+#     agentcoin-node \
+#     --bootnode <bootnode_ip>:13000 \
+#     --mine \
+#     --mine-interval 5
+
+# ---- Stage 1: Compile ----
+FROM rust:1.85-bookworm AS builder
+
+# Install dependencies needed for Cargo builds
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    protobuf-compiler \
+    libclang-dev \
+    pkg-config \
+    libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy manifests first for dependency caching
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates/ ./crates/
+COPY node-runner/ ./node-runner/
+COPY bins/ ./bins/
+COPY genesis.json ./
+COPY docker/ ./docker/
+
+# Build the node-runner binary
+RUN cargo build --release -p node-runner 2>&1
+
+# ---- Stage 2: Minimal runtime ----
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    netcat-openbsd \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /agentcoin
+
+# Copy the compiled binary
+COPY --from=builder /app/target/release/node-runner /usr/local/bin/agentcoin
+
+# Copy runtime configuration
+COPY --from=builder /app/genesis.json ./genesis.json
+COPY --from=builder /app/docker/entrypoint.sh /entrypoint.sh
+COPY --from=builder /app/docker/bootnode_list.txt ./bootnode_list.txt
+
+RUN chmod +x /entrypoint.sh
+
+# Expose ports:
+#   13000 - P2P peer connections (TCP)
+#   8080  - Block Explorer API (HTTP)
+EXPOSE 13000 8080
+
+# Default entrypoint handles bootnode logic
+ENTRYPOINT ["/entrypoint.sh"]
+
+# Default command (overridable by docker-compose or CLI)
+CMD ["agentcoin"]

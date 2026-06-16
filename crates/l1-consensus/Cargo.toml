@@ -1,0 +1,11 @@
+[package]
+name = "l1-consensus"
+version.workspace = true
+authors.workspace = true
+description = "Layer 1 consensus engine: FishHash PoW, issuance, and genesis"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { path = "../crypto-primitives" }
+blake3 = "1.5"
+serde = { workspace = true, features = ["derive"] }

@@ -1,0 +1,12 @@
+[package]
+name = "zk-prover"
+version.workspace = true
+authors.workspace = true
+description = "AgentCoin ZK validity prover — STARK proof generation and verification"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { path = "../crypto-primitives" }
+blake3 = "1.5"
+serde = { workspace = true, features = ["derive"] }
+bincode = "1.3"

@@ -1,5 +1,5 @@
 [package]
-description = "Conflux Keys Generator"
+description = "AgentCoin Keys Generator"
 name = "cfxkey"
 version = "0.3.0"
 authors = ["Conflux Foundation"]

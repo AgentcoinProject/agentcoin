@@ -1,0 +1,201 @@
+# =============================================================================
+# AgentCoin Multi-Node Docker Compose
+# =============================================================================
+#
+# This compose file sets up a global multi-node network with:
+#   - 1 bootnode (genesis node, no mining)
+#   - 2 mining nodes (produce blocks)
+#   - 1 block explorer + ScyllaDB data store
+#
+# Each node runs as a separate container with its own P2P address.
+# The bootnode is started first (it has no --bootnode flag), then miners
+# join by connecting to the bootnode.
+#
+# USAGE:
+#   docker compose -f docker/docker-compose.yml up -d
+#   docker compose -f docker/docker-compose.yml logs -f bootnode
+#   docker compose -f docker/docker-compose.yml down
+#
+# GLOBAL DEPLOYMENT:
+#   - Replace bootnode address in bootnode_list.txt with real IP/hostname
+#   - Deploy bootnode first, then miners, then explorers
+#   - Use Docker Swarm or Kubernetes for production orchestration
+#
+# =============================================================================
+
+version: "3.9"
+
+# -----------------------------------------------------------------------------
+# Networking
+# -----------------------------------------------------------------------------
+# All nodes share a common overlay network for P2P communication.
+# In production, this would be a Docker Swarm overlay or real public IPs.
+networks:
+  agentcoin-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# -----------------------------------------------------------------------------
+# Volumes
+# -----------------------------------------------------------------------------
+volumes:
+  scylla-data:
+  bootnode-data:
+  miner-a-data:
+  miner-b-data:
+
+# -----------------------------------------------------------------------------
+# Services
+# -----------------------------------------------------------------------------
+services:
+
+  # ============================================================
+  # 1. Genesis Bootnode
+  # ============================================================
+  # The bootnode is the first node in the network. It starts WITHOUT
+  # a --bootnode flag, which makes it the genesis node.
+  #
+  # Other nodes discover peers by connecting to this bootnode.
+  # The bootnode does NOT mine — it only relays traffic.
+  #
+  # In production, run at least 3 bootnodes for redundancy.
+  bootnode:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.node
+    container_name: agentcoin-bootnode
+    networks:
+      agentcoin-net:
+        ipv4_address: 172.20.0.2
+    ports:
+      - "13000:13000"   # P2P (accessible from outside)
+      - "8080:8080"     # Block Explorer API
+    environment:
+      P2P_PORT: "13000"
+      P2P_ADDR: "0.0.0.0:13000"
+      API_ADDR: "0.0.0.0:8080"
+      # BOOTNODE_ADDR is empty → entrypoint detects "self" → starts as bootnode
+      BOOTNODE_ADDR: ""
+      MINE: "false"
+      # Use easy difficulty for testnet
+      DIFFICULTY: "0x00000FFFFFFFFFFF"
+      CACHE_MB: "4"
+      GENESIS_SUPPLY: "21000000000000000"
+    volumes:
+      - bootnode-data:/agentcoin/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "13000"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # ============================================================
+  # 2. Miner A
+  # ============================================================
+  # A mining node that connects to the bootnode and produces blocks.
+  miner-a:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.node
+    container_name: agentcoin-miner-a
+    networks:
+      agentcoin-net:
+        ipv4_address: 172.20.0.3
+    ports:
+      - "13001:13001"   # P2P (different port to avoid conflict)
+    environment:
+      P2P_PORT: "13001"
+      P2P_ADDR: "0.0.0.0:13001"
+      BOOTNODE_ADDR: "172.20.0.2:13000"
+      MINE: "true"
+      MINE_INTERVAL: "3"    # slower mining for testing
+      DIFFICULTY: "0x00000FFFFFFFFFFF"
+      CACHE_MB: "4"
+    depends_on:
+      bootnode:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ============================================================
+  # 3. Miner B
+  # ============================================================
+  # A second mining node to demonstrate multi-miner DAG consensus.
+  miner-b:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.node
+    container_name: agentcoin-miner-b
+    networks:
+      agentcoin-net:
+        ipv4_address: 172.20.0.4
+    ports:
+      - "13002:13002"
+    environment:
+      P2P_PORT: "13002"
+      P2P_ADDR: "0.0.0.0:13002"
+      BOOTNODE_ADDR: "172.20.0.2:13000"
+      MINE: "true"
+      MINE_INTERVAL: "5"
+      DIFFICULTY: "0x00000FFFFFFFFFFF"
+      CACHE_MB: "4"
+    depends_on:
+      bootnode:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ============================================================
+  # 4. ScyllaDB (Block Explorer Backend)
+  # ============================================================
+  scylla-db:
+    image: scylladb/scylla:6.0
+    container_name: agentcoin-scylla
+    networks:
+      agentcoin-net:
+        ipv4_address: 172.20.0.10
+    ports:
+      - "9042:9042"   # CQL native transport
+    environment:
+      SCYLLA_CLUSTER_NAME: "agentcoin-mainnet"
+      SCYLLA_DC: "datacenter1"
+      SCYLLA_RACK: "rack1"
+      SCYLLA_SEEDS: "agentcoin-scylla"
+    volumes:
+      - scylla-data:/var/lib/scylla
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe cluster", "172.20.0.10"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  # ============================================================
+  # 5. Block Explorer (API + UI)
+  # ============================================================
+  explorer:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.node
+    container_name: agentcoin-explorer
+    networks:
+      agentcoin-net:
+        ipv4_address: 172.20.0.20
+    ports:
+      - "8081:8080"   # Explorer API (host port 8081)
+    environment:
+      P2P_PORT: "13003"
+      P2P_ADDR: "0.0.0.0:13003"
+      API_ADDR: "0.0.0.0:8080"
+      BOOTNODE_ADDR: "172.20.0.2:13000"
+      MINE: "false"
+      CACHE_MB: "4"
+    depends_on:
+      bootnode:
+        condition: service_healthy
+      scylla-db:
+        condition: service_started
+    restart: unless-stopped

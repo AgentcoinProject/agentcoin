@@ -13,11 +13,13 @@ use cfx_rpc_cfx_types::{
     address::check_rpc_address_network,
     receipt::Receipt as RpcReceipt,
     Account as RpcAccount, AccountPendingInfo, AccountPendingTransactions,
-    BlameInfo, Block as RpcBlock, Block, BlockHashOrEpochNumber, Bytes,
+    BlameInfo, Block as RpcBlock, Block, BlockHashOrEpochNumber, BlockWitness,
+    BlockWitnessRequest, Bytes,
     Bytes as RpcBytes, CfxFeeHistory, CfxRpcLogFilter,
     CheckBalanceAgainstTransactionResponse, ConsensusGraphStates, EpochNumber,
     EstimateGasAndCollateralResponse, Log as RpcLog, PoSEconomics,
-    RewardInfo as RpcRewardInfo, RpcAddress, SponsorInfo, StatOnGasLoad,
+    RewardInfo as RpcRewardInfo, RpcAddress, SponsorInfo, SpeculativeStateRequest,
+    SpeculativeStateResponse, StatOnGasLoad,
     Status as RpcStatus, StorageCollateralInfo, SyncGraphStates,
     TokenSupplyInfo, Transaction as RpcTransaction, TransactionRequest,
     VoteParamsInfo,
@@ -1361,6 +1363,18 @@ impl CfxRpcServer for LightCfxHandler {
     async fn block_by_block_number(
         &self, _block_number: U64, _include_txs: bool,
     ) -> RpcResult<Option<Block>> {
+        return Err(not_supported());
+    }
+
+    async fn block_witness(
+        &self, _request: BlockWitnessRequest,
+    ) -> RpcResult<BlockWitness> {
+        return Err(not_supported());
+    }
+
+    async fn speculative_state(
+        &self, _request: SpeculativeStateRequest,
+    ) -> RpcResult<SpeculativeStateResponse> {
         return Err(not_supported());
     }
 

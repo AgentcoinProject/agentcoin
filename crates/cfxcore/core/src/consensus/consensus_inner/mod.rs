@@ -89,6 +89,13 @@ pub struct ConsensusInnerConfig {
     pub force_recompute_height_during_construct_pivot: Option<u64>,
     pub recovery_latest_mpt_snapshot: bool,
     pub use_isolated_db_for_mpt_table: bool,
+
+    // EIP-4444 History Layer configuration.
+    /// Number of hours to retain block body/state data before pruning.
+    /// `None` means use the legacy era-based retention (default).
+    pub history_retention_hours: Option<u64>,
+    /// Whether this node participates in serving historical data chunks to peers.
+    pub history_provider_enabled: bool,
 }
 
 impl ConsensusInnerConfig {

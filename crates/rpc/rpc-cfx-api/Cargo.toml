@@ -17,5 +17,5 @@ cfx-types = { workspace = true }
 jsonrpsee = { workspace = true, features = ["server", "macros"] }
 cfx-rpc-primitives = { workspace = true }
 network = { workspace = true }
-diem-types = { workspace = true }
+
 primitives = { workspace = true }

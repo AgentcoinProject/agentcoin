@@ -1,6 +1,6 @@
 [package]
-description = "Conflux transaction generator library"
-homepage = "https://www.confluxnetwork.org"
+description = "AgentCoin transaction generator library"
+homepage = "https://agentcoin.org"
 license = "GPL-3.0"
 name = "txgen"
 version = "0.1.0"

@@ -4,7 +4,7 @@
 
 use crate::RpcAddress;
 use cfx_addr::Network;
-use cfx_parameters::staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+use cfx_parameters::staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT;
 use cfx_types::U256;
 use primitives::SponsorInfo as PrimitiveSponsorInfo;
 use serde::{Deserialize, Serialize};
@@ -61,13 +61,13 @@ impl SponsorInfo {
                 .storage_points
                 .as_ref()
                 .map_or(U256::zero(), |x| {
-                    x.unused / *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                    x.unused / *ZUNS_PER_STORAGE_COLLATERAL_UNIT
                 }),
             used_storage_points: sponsor_info
                 .storage_points
                 .as_ref()
                 .map_or(U256::zero(), |x| {
-                    x.used / *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                    x.used / *ZUNS_PER_STORAGE_COLLATERAL_UNIT
                 }),
         })
     }

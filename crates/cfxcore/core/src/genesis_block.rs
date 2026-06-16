@@ -16,7 +16,7 @@ use crate::keylib::KeyPair;
 use cfx_executor::internal_contract::initialize_internal_contract_accounts;
 use cfx_internal_common::debug::ComputeEpochDebugRecord;
 use cfx_parameters::{
-    consensus::{GENESIS_GAS_LIMIT, ONE_AGENTIC_IN_DRIP},
+    consensus::{GENESIS_GAS_LIMIT, ONE_AGENTIC_IN_ZUN},
     consensus_internal::{
         GENESIS_TOKEN_COUNT_IN_AGENTIC,
         TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_AGENTIC,
@@ -75,7 +75,7 @@ pub fn load_secrets_file(
     let buffered = BufReader::new(file);
 
     let mut accounts: HashMap<AddressWithSpace, U256> = HashMap::new();
-    // Each genesis account gets 10 million agentic (10^25 drip).
+    // Each genesis account gets 10 million agentic (10^25 zun).
     // This ensures txgen accounts never run out during stress tests.
     // At 50K gas/tx, each account can sustain 2×10^20 transactions.
     let balance =
@@ -142,16 +142,16 @@ pub fn genesis_block(
     let genesis_account_address = GENESIS_ACCOUNT_ADDRESS.with_native_space();
 
     let genesis_token_count =
-        U256::from(GENESIS_TOKEN_COUNT_IN_AGENTIC) * U256::from(ONE_AGENTIC_IN_DRIP);
+        U256::from(GENESIS_TOKEN_COUNT_IN_AGENTIC) * U256::from(ONE_AGENTIC_IN_ZUN);
     state.add_total_issued(genesis_token_count);
     let two_year_unlock_token_count =
         U256::from(TWO_YEAR_UNLOCK_TOKEN_COUNT_IN_AGENTIC)
-            * U256::from(ONE_AGENTIC_IN_DRIP);
+            * U256::from(ONE_AGENTIC_IN_ZUN);
     let four_year_unlock_token_count =
         genesis_token_count - two_year_unlock_token_count;
 
     let genesis_account_init_balance =
-        U256::from(ONE_AGENTIC_IN_DRIP) * 100 + genesis_token_count;
+        U256::from(ONE_AGENTIC_IN_ZUN) * 100 + genesis_token_count;
     state
         .add_balance(&genesis_account_address, &genesis_account_init_balance)
         .unwrap();

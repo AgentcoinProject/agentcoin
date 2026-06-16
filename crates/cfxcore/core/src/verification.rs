@@ -27,7 +27,7 @@ use primitives::{
     block_header::compute_next_price_tuple,
     transaction::{
         native_transaction::TypedNativeTransaction, TransactionError,
-        EIP1559_TYPE, EIP7702_TYPE, LEGACY_TX_TYPE,
+        CIP_PQC_TYPE, EIP1559_TYPE, EIP7702_TYPE, LEGACY_TX_TYPE,
     },
     Action, Block, BlockHeader, BlockReceipts, MerkleHash, Receipt,
     SignedTransaction, Transaction, TransactionWithSignature,
@@ -653,6 +653,7 @@ impl VerificationConfig {
         let cip1559 = height >= transitions.cip1559;
         let cip7702 = height >= transitions.cip7702;
         let cip645 = height >= transitions.cip645;
+        let pqc_active = height >= transitions.pqc_activation;
 
         let (can_pack, later_pack) = Self::fast_recheck_inner(
             spec,
@@ -669,6 +670,15 @@ impl VerificationConfig {
                 if !Self::check_eip7702_transaction(tx, cip7702, mode) {
                     trace!(
                         "fast_recheck: EIP-7702 transaction check failed at height {} txhash={:?}",
+                        height,
+                        tx.hash()
+                    );
+                    return false;
+                }
+
+                if !Self::check_pqc_transaction(tx, pqc_active, mode) {
+                    trace!(
+                        "fast_recheck: PQC transaction check failed at height {} txhash={:?}",
                         height,
                         tx.hash()
                     );
@@ -802,6 +812,15 @@ impl VerificationConfig {
             })
         }
 
+        let pqc_active = height >= transitions.pqc_activation;
+        if !Self::check_pqc_transaction(tx, pqc_active, &mode) {
+            bail!(TransactionError::FutureTransactionType {
+                tx_type: CIP_PQC_TYPE,
+                current_height: height,
+                enable_height: transitions.pqc_activation,
+            })
+        }
+
         if !Self::check_eip3860(tx, cip645) {
             bail!(TransactionError::CreateInitCodeSizeLimit)
         }
@@ -857,6 +876,21 @@ impl VerificationConfig {
             VerifyTxMode::Local(Full, spec) => cip7702 && spec.cip7702,
             VerifyTxMode::Local(MaybeLater, _spec) => true,
             VerifyTxMode::Remote(_) => cip7702,
+        }
+    }
+
+    fn check_pqc_transaction(
+        tx: &TransactionWithSignature, pqc_active: bool, mode: &VerifyTxMode,
+    ) -> bool {
+        if !tx.unsigned.is_pqc() {
+            return true;
+        }
+
+        use VerifyTxLocalMode::*;
+        match mode {
+            VerifyTxMode::Local(Full, spec) => pqc_active && spec.pqc_activation,
+            VerifyTxMode::Local(MaybeLater, _spec) => true,
+            VerifyTxMode::Remote(_) => pqc_active,
         }
     }
 

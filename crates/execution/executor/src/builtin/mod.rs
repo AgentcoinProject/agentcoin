@@ -26,10 +26,14 @@ mod executable;
 mod interface;
 mod kzg_point_evaluations;
 mod modexp;
+mod pqc_verify;
 mod price_plan;
 mod pricer;
+mod stark_verifier;
 
 pub use bls12_381::build_bls12_builtin_map;
+pub use pqc_verify::{PqcVerify, PqcVerifyPricer};
+pub use stark_verifier::{StarkVerifier, StarkVerifierPricer};
 pub use executable::BuiltinExec;
 pub use interface::*;
 pub use price_plan::{IfPricer, StaticPlan};
@@ -145,6 +149,8 @@ pub fn builtin_factory(name: &str) -> Box<dyn Precompile> {
         }
         "blake2_f" => Box::new(Blake2FImpl) as Box<dyn Precompile>,
         "kzg_point_eval" => Box::new(KzgPointEval) as Box<dyn Precompile>,
+        "stark_verifier" => Box::new(StarkVerifier) as Box<dyn Precompile>,
+        "pqc_verify" => Box::new(PqcVerify) as Box<dyn Precompile>,
         "bls12_g1add"
         | "bls12_g1msm"
         | "bls12_g2add"

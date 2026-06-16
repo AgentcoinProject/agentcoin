@@ -7,7 +7,7 @@ use crate::transaction_pool::TransactionPoolError;
 use cfx_packing_pool::{PackingBatch, PackingPoolConfig};
 use cfx_parameters::{
     consensus::TRANSACTION_DEFAULT_EPOCH_BOUND,
-    staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT,
+    staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT,
 };
 use cfx_rpc_cfx_types::PendingReason;
 use cfx_types::{U128, U256, U512};
@@ -128,7 +128,7 @@ impl TxWithReadyInfo {
         let storage_collateral_requirement =
             if let Transaction::Native(ref tx) = transaction.unsigned {
                 U256::from(*tx.storage_limit() - sponsored_storage)
-                    * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                    * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
             } else {
                 U256::zero()
             };
@@ -448,7 +448,7 @@ mod nonce_pool_test {
         keylib::{Generator, KeyPair, Random},
         transaction_pool::TransactionPoolError,
     };
-    use cfx_parameters::staking::DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+    use cfx_parameters::staking::ZUNS_PER_STORAGE_COLLATERAL_UNIT;
     use cfx_types::{Address, U128, U256};
     use primitives::{
         transaction::native_transaction::NativeTransaction, Action,
@@ -521,7 +521,7 @@ mod nonce_pool_test {
         assert_eq!(
             tx.get_tx_cost(),
             U256::from(10 * 50000 / 2 + 10000)
-                + U256::from(5000 / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                + U256::from(5000 / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
         );
         // very large tx value, not fit the range
         let tx = new_test_tx_with_ready_info(
@@ -573,7 +573,7 @@ mod nonce_pool_test {
             tx.get_tx_cost(),
             gas_fee_max
                 + U256::from(10000)
-                + U256::from(5000 / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                + U256::from(5000 / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
         );
         // very large gas fee, not fit the range, #2
         let tx = new_test_tx_with_ready_info(
@@ -589,7 +589,7 @@ mod nonce_pool_test {
             tx.get_tx_cost(),
             gas_fee_max
                 + U256::from(10000)
-                + U256::from(5000 / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                + U256::from(5000 / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
         );
         // very large gas fee, fit the range, #1
         let tx = new_test_tx_with_ready_info(
@@ -605,7 +605,7 @@ mod nonce_pool_test {
             tx.get_tx_cost(),
             gas_fee_max
                 + U256::from(10000)
-                + U256::from(5000 / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                + U256::from(5000 / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
         );
         // very large gas fee, fit the range, #2
         let tx = new_test_tx_with_ready_info(
@@ -621,7 +621,7 @@ mod nonce_pool_test {
             tx.get_tx_cost(),
             gas_fee_max - U256::from(1)
                 + U256::from(10000)
-                + U256::from(5000 / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT
+                + U256::from(5000 / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT
         );
     }
 
@@ -703,7 +703,7 @@ mod nonce_pool_test {
         let storage_limit = 5000;
         let gas = U256::from(50000);
         let storage_per_tx =
-            U256::from(storage_limit / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+            U256::from(storage_limit / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
         for i in 5..10 {
             if i <= 7 {
                 tx.push(new_test_tx_with_ready_info(
@@ -871,7 +871,7 @@ mod nonce_pool_test {
         let value = U256::from(10000);
         let count = 100000;
         let storage_per_tx =
-            U256::from(storage_limit / 2) * *DRIPS_PER_STORAGE_COLLATERAL_UNIT;
+            U256::from(storage_limit / 2) * *ZUNS_PER_STORAGE_COLLATERAL_UNIT;
         for i in 0..count {
             tx.push(new_test_tx_with_ready_info(
                 &me,

@@ -1,0 +1,19 @@
+{
+  "comment": "AgentCoin Mainnet Genesis — NO PREMINE, NO PREALLOCATED ACCOUNTS",
+  "description": "This file defines the canonical genesis state. Every node must produce identical output.",
+  "launch_instructions": "The genesis block is seeded by a real news headline from launch day. See docs/mainnet-genesis.md.",
+
+  "timestamp": 1770000000,
+  "nonce": 42,
+  "difficulty": "0x00000FFFFFFFFFFF",
+  "supply": 0,
+  "network_id": 1,
+
+  "merkle_root": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "zk_state_root": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+  "zk_proof_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "mix_digest": "ffffffff00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000aabb",
+
+  "seed_accounts": [],
+  "note": "The seed_accounts array is intentionally EMPTY for mainnet. --seed CLI flag is for development/testnets only."
+}

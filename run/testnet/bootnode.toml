@@ -1,0 +1,52 @@
+# Agentcoin Testnet Bootnode (non-mining, sync-only)
+# chain_id = 20261
+#
+# This node serves as the entry point for all other testnet nodes.
+# It does NOT mine — it only validates and relays blocks/transactions.
+# It should be started FIRST, before any miner nodes.
+
+# --- Chain Identity ---
+chain_id = 20261
+evm_chain_id = 20261
+
+# --- Node Type ---
+# Archive to serve historical data to syncing miners
+node_type = "archive"
+
+# --- Data ---
+agentcoin_data_dir = "./testnet_data/bootnode"
+
+# --- Mining Disabled ---
+mining_type = "disable"
+
+# --- Network ---
+tcp_port = 32323
+udp_port = 32323
+# Public address for other nodes to connect to
+# public_address = "127.0.0.1"
+
+# Enable discovery so new nodes can find each other
+enable_discovery = true
+
+# Bootnodes: first bootnode has no bootnodes (it's the entry point)
+# bootnodes = ""
+
+# Node key (persistent identity) — auto-generated on first run
+# net_key = "..."
+
+# --- RPC (for monitoring only) ---
+jsonrpc_http_port = 13537
+jsonrpc_local_http_port = 13539
+# jsonrpc_ws_port = 13535
+
+# --- Logging ---
+log_conf = "run/log.yaml"
+# log_file = "./testnet_data/bootnode/bootnode.log"
+# The data_dir is relative to the CWD when the node is started.
+# start.sh runs from the project root, so ./testnet_data = /workspaces/agentcoin/testnet_data
+
+# --- Performance ---
+# Bootnode doesn't need many outgoing peers since it's the entry point
+max_incoming_peers = 128
+max_outgoing_peers = 32
+max_handshakes = 128

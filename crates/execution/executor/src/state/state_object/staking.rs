@@ -5,7 +5,7 @@ use crate::{
     },
     return_if, try_loaded,
 };
-use cfx_parameters::consensus::ONE_UAGENTIC_IN_DRIP;
+use cfx_parameters::consensus::ONE_UAGENTIC_IN_ZUN;
 use cfx_statedb::{
     global_params::{
         AccumulateInterestRate, InterestRate, PowBaseReward, TotalStaking,
@@ -163,7 +163,7 @@ pub fn initialize_or_update_dao_voted_params(
     } else {
         *pow_base_reward =
             U256::from(cfx_parameters::consensus_internal::INITIAL_BASE_MINING_REWARD_IN_UAGENTIC)
-            * U256::from(ONE_UAGENTIC_IN_DRIP);
+            * U256::from(ONE_UAGENTIC_IN_ZUN);
     }
 
     // Only write storage_collateral_refund_ratio if it has been set in the

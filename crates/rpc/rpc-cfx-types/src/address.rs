@@ -175,19 +175,19 @@ mod tests {
     #[test]
     fn test_deserialize_address() {
         check_deserialize(
-            "\"cfx:acc7uawf5ubtnmezvhu9dhc6sghea0403y2dgpyfjp\"",
+            "\"agentic:acc7uawf5ubtnmezvhu9dhc6sghea0403y2dgpyfjp\"",
             "0x85d80245dc02f5a89589e1f19c5c718e405b56cd",
             Network::Main,
         );
 
         check_deserialize(
-            "\"cfxtest:acc7uawf5ubtnmezvhu9dhc6sghea0403ywjz6wtpg\"",
+            "\"agentict:acc7uawf5ubtnmezvhu9dhc6sghea0403ywjz6wtpg\"",
             "0x85d80245dc02f5a89589e1f19c5c718e405b56cd",
             Network::Test,
         );
 
         check_deserialize(
-            "\"cfxtest:type.contract:acc7uawf5ubtnmezvhu9dhc6sghea0403ywjz6wtpg\"",
+            "\"agentict:type.contract:acc7uawf5ubtnmezvhu9dhc6sghea0403ywjz6wtpg\"",
             "0x85d80245dc02f5a89589e1f19c5c718e405b56cd",
             Network::Test,
         );
@@ -217,7 +217,7 @@ mod tests {
     #[should_panic]
     fn test_deserialize_incorrect_type() {
         check_deserialize(
-            "\"cfx:type.user:acc7uawf5ubtnmezvhu9dhc6sghea0403y2dgpyfjp\"",
+            "\"agentic:type.user:acc7uawf5ubtnmezvhu9dhc6sghea0403y2dgpyfjp\"",
             "0x85d80245dc02f5a89589e1f19c5c718e405b56cd",
             Network::Main,
         );
@@ -227,7 +227,7 @@ mod tests {
     #[should_panic]
     fn test_deserialize_incorrect_checksum() {
         check_deserialize(
-            "\"cfx:acc7uawf5ubtnmezvhu9dhc6sghea0403ywjz6wtpg\"",
+            "\"agentic:acc7uawf5ubtnmezvhu9dhc6sghea0403ywjz6wtpg\"",
             "0x85d80245dc02f5a89589e1f19c5c718e405b56cd",
             Network::Main,
         );

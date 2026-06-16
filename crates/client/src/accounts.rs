@@ -49,8 +49,8 @@ fn secret_store(
 /// Default data path
 fn default_data_path() -> String {
     let app_info = AppInfo {
-        name: "Conflux",
-        author: "conflux",
+        name: "AgentCoin",
+        author: "agentcoin",
     };
     get_app_root(AppDataType::UserData, &app_info)
         .map(|p| p.to_string_lossy().into_owned())

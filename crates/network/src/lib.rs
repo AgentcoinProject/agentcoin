@@ -170,8 +170,8 @@ impl NetworkConfiguration {
 
     pub fn network_id_to_known_cfx_network(id: u64) -> Network {
         match id {
-            1 => Network::Test,
-            1029 => Network::Main,
+            20261 => Network::Test,
+            20260 => Network::Main,
             n => Network::Id(n),
         }
     }

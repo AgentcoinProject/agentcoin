@@ -1,0 +1,18 @@
+[package]
+name = "cli-wallet"
+version.workspace = true
+authors.workspace = true
+description = "AgentCoin CLI wallet — key generation, transaction signing, balance queries"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { path = "../crypto-primitives" }
+clap = { workspace = true, features = ["derive"] }
+ed25519-dalek = "2.1"
+hex = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+rand_08 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

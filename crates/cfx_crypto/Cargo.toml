@@ -1,5 +1,5 @@
 [package]
-description = "Conflux Cryptographic Primitives"
+description = "AgentCoin Cryptographic Primitives"
 name = "cfx-crypto"
 version = "0.3.0"
 authors = ["Conflux Foundation"]

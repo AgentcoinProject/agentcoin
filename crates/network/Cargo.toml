@@ -37,7 +37,5 @@ metrics = { workspace = true }
 throttling = { workspace = true }
 natpmp = { workspace = true }
 malloc_size_of = { workspace = true }
-diem-crypto = { workspace = true }
-diem-types = { workspace = true }
 cfx-util-macros = { workspace = true }
 thiserror = { workspace = true }

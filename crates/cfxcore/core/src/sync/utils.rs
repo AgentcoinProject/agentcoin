@@ -233,6 +233,8 @@ pub fn initialize_synchronization_graph_with_data_manager(
                 force_recompute_height_during_construct_pivot: None,
                 recovery_latest_mpt_snapshot: false,
                 use_isolated_db_for_mpt_table: false,
+                history_retention_hours: None,
+                history_provider_enabled: false,
             },
             bench_mode: true, /* Set bench_mode to true so that we skip
                                * execution */
@@ -254,6 +256,7 @@ pub fn initialize_synchronization_graph_with_data_manager(
         notifications.clone(),
         ConsensusExecutionConfiguration {
             executive_trace: false,
+            zk_prover_enabled: false,
         },
         verification_config.clone(),
         NodeType::Archive,

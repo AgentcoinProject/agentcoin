@@ -1,0 +1,17 @@
+[package]
+name = "block-explorer-api"
+version.workspace = true
+authors.workspace = true
+description = "Read-only block explorer HTTP API backed by ScyllaDB"
+edition.workspace = true
+
+[dependencies]
+crypto-primitives = { path = "../crypto-primitives" }
+tokio = { workspace = true, features = ["full"] }
+axum = "0.8"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+hex = { workspace = true }
+scylla = "0.14"
+blake3 = "1.5"
+log = { workspace = true }

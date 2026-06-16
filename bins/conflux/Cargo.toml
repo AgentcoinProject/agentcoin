@@ -1,5 +1,5 @@
 [package]
-name = "conflux"
+name = "agentcoin"
 build = "build.rs"
 edition = "2021"
 version.workspace = true
@@ -41,7 +41,7 @@ libc = { workspace = true }
 # tikv-jemallocator = { workspace = true }
 
 [[bin]]
-name = "conflux"
+name = "agentcoin"
 path = "src/main.rs"
 
 # PoS-related binaries excluded - PoS has been removed from the codebase

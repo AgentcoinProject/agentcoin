@@ -127,7 +127,7 @@ Current Version: {}
         }
         NodeType::Unknown => return Err("Unknown node type".into()),
     };
-    info!("Conflux client started");
+    info!("Agentcoin node started");
     let graceful = shutdown_handler::run(client_handle, exit);
 
     if !graceful {
@@ -233,7 +233,7 @@ fn setup_logger(conf: &Configuration) -> Result<(), String> {
                 "cfxcore",
                 "cfx_statedb",
                 "cfx_storage",
-                "conflux",
+                "agentcoin",
                 "db",
                 "keymgr",
                 "network",
